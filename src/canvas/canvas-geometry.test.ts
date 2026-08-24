@@ -213,6 +213,8 @@ describe('expandParentsToFit', () => {
     const note: CanvasItem = {
       id: 'note-1',
       type: 'note',
+      body: 'Check the matte edge',
+      color: 'yellow',
       x: 10,
       y: 10,
       width: 100,

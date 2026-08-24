@@ -7,6 +7,7 @@ import {
   layoutRectsInGrid,
 } from '../../canvas/canvas-geometry'
 import { hiddenChildrenHintFor, zoomThresholdFor } from '../../canvas/canvas-lod'
+import { isProductionFrameItem } from '../../canvas/canvas-types'
 import { isProductionFrameType } from '../../domain/entities'
 import type { MediaItem } from '../../domain/media'
 import { findLatestMediaForEntity } from '../../domain/media'
@@ -113,7 +114,7 @@ export function InfiniteCanvas(props: InfiniteCanvasProps) {
     const mediaLookup = latestMediaByEntityId()
 
     return props.canvasItems.flatMap((item) => {
-      if (item.type !== 'production-frame' || item.entityId === undefined) {
+      if (!isProductionFrameItem(item)) {
         return []
       }
 

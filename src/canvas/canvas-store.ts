@@ -8,6 +8,7 @@ import {
   frameChildInsets,
 } from './canvas-geometry'
 import type { CanvasItem } from './canvas-types'
+import { isProductionFrameItem } from './canvas-types'
 
 export interface CanvasStore {
   items: () => CanvasItem[]
@@ -93,10 +94,7 @@ export function applyResizeItemBy(
     }
 
     const childFrames = items.filter(
-      (item) =>
-        item.type === 'production-frame' &&
-        item.entityId !== undefined &&
-        childEntityIds.has(item.entityId),
+      (item) => isProductionFrameItem(item) && childEntityIds.has(item.entityId),
     )
     const childBounds = boundingBox(childFrames)
     if (childBounds !== null) {
@@ -125,7 +123,7 @@ export function applyArrangeEntities(
   const frames: CanvasItem[] = []
   for (const entityId of entityIds) {
     const frame = items.find(
-      (item) => item.type === 'production-frame' && item.entityId === entityId,
+      (item) => isProductionFrameItem(item) && item.entityId === entityId,
     )
     if (frame !== undefined) {
       frames.push(frame)

@@ -1,6 +1,6 @@
 import type { ProductionEntity } from '../domain/entities'
 import { frameChildInsets } from './canvas-geometry'
-import type { CanvasItem } from './canvas-types'
+import type { ProductionFrameItem } from './canvas-types'
 
 export const baseFrameSizes: Record<string, { width: number; height: number }> =
   {
@@ -24,7 +24,7 @@ interface FrameNode {
 
 export function deriveNestedCanvasLayout(
   entities: ProductionEntity[],
-): CanvasItem[] {
+): ProductionFrameItem[] {
   const knownIds = new Set(entities.map((entity) => entity.id))
   const childrenByParent = new Map<string, ProductionEntity[]>()
   const roots: ProductionEntity[] = []
@@ -42,7 +42,7 @@ export function deriveNestedCanvasLayout(
     }
   }
 
-  const items: CanvasItem[] = []
+  const items: ProductionFrameItem[] = []
   let cursorX = 0
   for (const root of roots) {
     const node = measureFrameNode(root, childrenByParent)
@@ -91,7 +91,7 @@ function placeFrameNode(
   node: FrameNode,
   x: number,
   y: number,
-  items: CanvasItem[],
+  items: ProductionFrameItem[],
 ): void {
   items.push({
     id: `canvas-${node.entity.id}`,

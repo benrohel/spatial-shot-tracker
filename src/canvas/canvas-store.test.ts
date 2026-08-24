@@ -2,7 +2,7 @@ import { describe, expect, it } from 'bun:test'
 
 import type { ProductionEntity } from '../domain/entities'
 import { frameChildInsets } from './canvas-geometry'
-import type { CanvasItem } from './canvas-types'
+import type { CanvasItem, NoteItem } from './canvas-types'
 import { createCanvasStore } from './canvas-store'
 import { deriveNestedCanvasLayout } from './derive-layout'
 
@@ -177,5 +177,82 @@ describe('createCanvasStore', () => {
 
     const shot2 = itemFor(store.items(), 'shot-2')
     expect(shot2.width).toBe(shot2Before.width + 40)
+  })
+})
+
+// Freeform artifacts share the store with production frames. They must ride
+// along when the entity they are attached to moves, and be left alone
+// otherwise — the reducers only ever reason about rects and entity ids.
+describe('non-frame canvas items', () => {
+  function note(overrides: Partial<NoteItem> = {}): NoteItem {
+    return {
+      id: 'note-1',
+      type: 'note',
+      body: 'Check the matte edge',
+      color: 'yellow',
+      x: 40,
+      y: 60,
+      width: 180,
+      height: 120,
+      ...overrides,
+    }
+  }
+
+  function createStoreWith(extra: CanvasItem): ReturnType<typeof createStore> {
+    return createCanvasStore(
+      [...deriveNestedCanvasLayout(entities), extra],
+      entities,
+    )
+  }
+
+  function noteFrom(items: CanvasItem[]): NoteItem {
+    const found = items.find((item) => item.id === 'note-1')
+    if (found === undefined || found.type !== 'note') {
+      throw new Error('missing note item')
+    }
+    return found
+  }
+
+  it('round-trips a loose note through a move of other entities', () => {
+    const loose = note()
+    const store = createStoreWith(loose)
+
+    store.moveEntitiesBy(['shot-1'], 120, 80)
+
+    expect(noteFrom(store.items())).toEqual(loose)
+  })
+
+  it('carries a note attached to a moved entity', () => {
+    const store = createStoreWith(note({ entityId: 'shot-1' }))
+    const before = noteFrom(store.items())
+
+    store.moveEntitiesBy(['shot-1'], 120, 80)
+
+    const after = noteFrom(store.items())
+    expect(after.x).toBe(before.x + 120)
+    expect(after.y).toBe(before.y + 80)
+    expect(after.body).toBe(before.body)
+    expect(after.color).toBe(before.color)
+  })
+
+  it('leaves a loose note untouched when a frame resizes', () => {
+    const loose = note()
+    const store = createStoreWith(loose)
+    const shot = itemFor(store.items(), 'shot-1')
+
+    store.resizeItemBy(shot.id, 60, 40, 100, 100)
+
+    expect(noteFrom(store.items())).toEqual(loose)
+  })
+
+  it('leaves a loose note untouched when siblings are arranged', () => {
+    const loose = note()
+    const store = createStoreWith(loose)
+
+    store.arrangeEntities(['shot-1', 'shot-2'], (rects) =>
+      rects.map((rect, index) => ({ ...rect, x: index * 900 })),
+    )
+
+    expect(noteFrom(store.items())).toEqual(loose)
   })
 })

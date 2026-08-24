@@ -1,4 +1,4 @@
-import type { CanvasItem } from '../../canvas/canvas-types'
+import type { ProductionFrameItem } from '../../canvas/canvas-types'
 import type { ProductionEntity } from '../../domain/entities'
 import type { MediaItem } from '../../domain/media'
 import type { EntityNote } from '../../domain/notes'
@@ -7,7 +7,7 @@ import type { EntityNote } from '../../domain/notes'
 // represents it, plus the data its card renders. Built in InfiniteCanvas and
 // read by the card components.
 export interface ProductionFrame {
-  item: CanvasItem
+  item: ProductionFrameItem
   entity: ProductionEntity
   childCount: number
   latestMedia: MediaItem | null
