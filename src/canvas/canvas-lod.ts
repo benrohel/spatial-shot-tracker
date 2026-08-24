@@ -1,4 +1,5 @@
 import type { EntityType } from '../domain/entities'
+import { childEntityTypeFor } from '../domain/entities'
 
 // Level-of-detail rules for the canvas: which tier is revealed at which zoom,
 // how tiers stack, and what a frame says while its children are still hidden.
@@ -53,26 +54,7 @@ export function frameZIndexFor(type: EntityType, isSelected: boolean): number {
   return frameDepthFor(type) * 10 + (isSelected ? 5 : 0)
 }
 
-export function childFrameTypeFor(type: EntityType): EntityType | null {
-  if (type === 'project') {
-    return 'sequence'
-  }
-
-  if (type === 'sequence') {
-    return 'shot'
-  }
-
-  if (type === 'shot') {
-    return 'task'
-  }
-
-  if (type === 'task') {
-    return 'version'
-  }
-
-  return null
-}
-
+// Frames never shrink below the size their tier is readable at.
 export function minimumSizeFor(type: EntityType): { width: number; height: number } {
   if (type === 'project' || type === 'sequence') {
     return { width: 480, height: 300 }
@@ -100,7 +82,7 @@ export function hiddenChildrenHintFor(
     return null
   }
 
-  const childType = childFrameTypeFor(type)
+  const childType = childEntityTypeFor(type)
 
   if (childType === null || scale >= zoomThresholdFor(childType)) {
     return null

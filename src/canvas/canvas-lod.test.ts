@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'bun:test'
 
 import {
-  childFrameTypeFor,
   currentTierLabel,
   frameZIndexFor,
   hiddenChildrenHintFor,
@@ -30,16 +29,6 @@ describe('frameZIndexFor', () => {
     expect(frameZIndexFor('shot', true)).toBeGreaterThan(
       frameZIndexFor('shot', false),
     )
-  })
-})
-
-describe('childFrameTypeFor', () => {
-  it('walks the production ladder and stops at version', () => {
-    expect(childFrameTypeFor('project')).toBe('sequence')
-    expect(childFrameTypeFor('sequence')).toBe('shot')
-    expect(childFrameTypeFor('shot')).toBe('task')
-    expect(childFrameTypeFor('task')).toBe('version')
-    expect(childFrameTypeFor('version')).toBeNull()
   })
 })
 

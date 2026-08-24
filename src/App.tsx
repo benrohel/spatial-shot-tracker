@@ -1,14 +1,13 @@
 import { createMemo, createSignal, onCleanup } from 'solid-js'
 import './App.css'
-import { createCanvasStore } from './canvas/canvas-store'
+
 import { mockCanvasItems } from './data/mockCanvasLayout'
 import { mockMediaItems } from './data/mockMedia'
 import { mockEntityNotes } from './data/mockNotes'
-import {
-  getProductionChildren,
-  mockProductionEntities,
-} from './data/mockProduction'
+import { mockProductionEntities } from './data/mockProduction'
 import type { EntityType, ProductionEntity } from './domain/entities'
+import { childEntityTypeFor } from './domain/entities'
+import { createWorkspaceStore } from './workspace/workspace-store'
 import { InfiniteCanvas } from './ui/canvas/InfiniteCanvas'
 
 function App() {
@@ -17,11 +16,11 @@ function App() {
   const [selectedEntityIds, setSelectedEntityIds] = createSignal<string[]>([
     'project-aurora',
   ])
-  const canvasStore = createCanvasStore(mockCanvasItems, mockProductionEntities)
+  const workspace = createWorkspaceStore(mockProductionEntities, mockCanvasItems)
   const [isSidebarCollapsed, setIsSidebarCollapsed] = createSignal(false)
   const [isInspectorCollapsed, setIsInspectorCollapsed] = createSignal(false)
   const entityLookup = createMemo(() => {
-    return new Map(mockProductionEntities.map((entity) => [entity.id, entity]))
+    return new Map(workspace.entities().map((entity) => [entity.id, entity]))
   })
   const primarySelectedEntityId = createMemo<string | null>(() => {
     const ids = selectedEntityIds()
@@ -84,31 +83,28 @@ function App() {
     event.preventDefault()
 
     if (event.shiftKey) {
-      canvasStore.redo()
+      workspace.redo()
     } else {
-      canvasStore.undo()
+      workspace.undo()
     }
   }
 
   window.addEventListener('keydown', handleWindowKeyDown)
   onCleanup(() => window.removeEventListener('keydown', handleWindowKeyDown))
-  const projectCount = mockProductionEntities.filter(
-    (entity) => entity.type === 'project',
-  ).length
-  const sequenceCount = mockProductionEntities.filter(
-    (entity) => entity.type === 'sequence',
-  ).length
-  const shotCount = mockProductionEntities.filter(
-    (entity) => entity.type === 'shot',
-  ).length
-  const taskCount = mockProductionEntities.filter(
-    (entity) => entity.type === 'task',
-  ).length
-  const versionCount = mockProductionEntities.filter(
-    (entity) => entity.type === 'version',
-  ).length
-  const rootProjects = mockProductionEntities.filter(
-    (entity) => entity.type === 'project',
+  const countByType = createMemo(() => {
+    const counts = new Map<EntityType, number>()
+    for (const entity of workspace.entities()) {
+      counts.set(entity.type, (counts.get(entity.type) ?? 0) + 1)
+    }
+    return counts
+  })
+
+  function countOf(type: EntityType): number {
+    return countByType().get(type) ?? 0
+  }
+
+  const rootProjects = createMemo(() =>
+    workspace.entities().filter((entity) => entity.type === 'project'),
   )
 
   return (
@@ -153,32 +149,33 @@ function App() {
             <dl class="stats">
               <div>
                 <dt>Projects</dt>
-                <dd>{projectCount}</dd>
+                <dd>{countOf('project')}</dd>
               </div>
               <div>
                 <dt>Sequences</dt>
-                <dd>{sequenceCount}</dd>
+                <dd>{countOf('sequence')}</dd>
               </div>
               <div>
                 <dt>Shots</dt>
-                <dd>{shotCount}</dd>
+                <dd>{countOf('shot')}</dd>
               </div>
               <div>
                 <dt>Tasks</dt>
-                <dd>{taskCount}</dd>
+                <dd>{countOf('task')}</dd>
               </div>
               <div>
                 <dt>Versions</dt>
-                <dd>{versionCount}</dd>
+                <dd>{countOf('version')}</dd>
               </div>
             </dl>
 
             <section class="tree">
               <h2>Hierarchy</h2>
               <ul>
-                {rootProjects.map((project) => (
+                {rootProjects().map((project) => (
                   <ProductionTreeNode
                     entity={project}
+                    entities={workspace.entities()}
                     selectedEntityId={primarySelectedEntityId()}
                     onSelect={selectEntity}
                   />
@@ -190,8 +187,8 @@ function App() {
       </aside>
 
       <InfiniteCanvas
-        canvasItems={canvasStore.items()}
-        productionEntities={mockProductionEntities}
+        canvasItems={workspace.items()}
+        productionEntities={workspace.entities()}
         mediaItems={mockMediaItems}
         entityNotes={mockEntityNotes}
         selectedEntityIds={selectedEntityIds()}
@@ -200,10 +197,16 @@ function App() {
         onSetSelection={(entityIds) => setSelectedEntityIds(entityIds)}
         onClearSelection={clearSelection}
         onMoveEntities={(entityIds, deltaX, deltaY, gestureId) => {
-          canvasStore.moveEntitiesBy(entityIds, deltaX, deltaY, gestureId)
+          workspace.moveEntitiesBy(entityIds, deltaX, deltaY, gestureId)
         }}
         onArrangeEntities={(entityIds, arrange) => {
-          canvasStore.arrangeEntities(entityIds, arrange)
+          workspace.arrangeEntities(entityIds, arrange)
+        }}
+        onCreateEntity={(request) => {
+          workspace.createEntity(request)
+        }}
+        onRenameEntity={(entityId, name) => {
+          workspace.renameEntity(entityId, name)
         }}
         onResizeCanvasItem={(
           itemId,
@@ -213,7 +216,7 @@ function App() {
           minHeight,
           gestureId,
         ) => {
-          canvasStore.resizeItemBy(
+          workspace.resizeItemBy(
             itemId,
             deltaWidth,
             deltaHeight,
@@ -236,36 +239,19 @@ function App() {
   )
 }
 
-function childrenFor(entity: ProductionEntity): ProductionEntity[] {
-  const childType = childTypeFor(entity.type)
+function childrenFor(
+  entity: ProductionEntity,
+  entities: ProductionEntity[],
+): ProductionEntity[] {
+  const childType = childEntityTypeFor(entity.type)
 
   if (childType === null) {
     return []
   }
 
-  return getProductionChildren(entity.id).filter(
-    (child) => child.type === childType,
+  return entities.filter(
+    (child) => child.parentId === entity.id && child.type === childType,
   )
-}
-
-function childTypeFor(type: EntityType): EntityType | null {
-  if (type === 'project') {
-    return 'sequence'
-  }
-
-  if (type === 'sequence') {
-    return 'shot'
-  }
-
-  if (type === 'shot') {
-    return 'task'
-  }
-
-  if (type === 'task') {
-    return 'version'
-  }
-
-  return null
 }
 
 function getParentEntity(
@@ -281,10 +267,11 @@ function getParentEntity(
 
 function ProductionTreeNode(props: {
   entity: ProductionEntity
+  entities: ProductionEntity[]
   selectedEntityId: string | null
   onSelect: (entityId: string) => void
 }) {
-  const children = childrenFor(props.entity)
+  const children = () => childrenFor(props.entity, props.entities)
 
   return (
     <li>
@@ -302,11 +289,12 @@ function ProductionTreeNode(props: {
         <span>{props.entity.name}</span>
       </button>
 
-      {children.length > 0 && (
+      {children().length > 0 && (
         <ul>
-          {children.map((child) => (
+          {children().map((child) => (
             <ProductionTreeNode
               entity={child}
+              entities={props.entities}
               selectedEntityId={props.selectedEntityId}
               onSelect={props.onSelect}
             />

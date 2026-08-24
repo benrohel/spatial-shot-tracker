@@ -31,12 +31,18 @@ export function InfiniteCanvas(props: InfiniteCanvasProps) {
     width: 0,
     height: 0,
   })
+  // Which frame is showing its name field. Purely presentational: the rename
+  // itself is a command, run on commit.
+  const [renamingEntityId, setRenamingEntityId] = createSignal<string | null>(
+    null,
+  )
   const gestures = createCanvasGestures({
     props,
     productionFrames: () => productionFrames(),
     visibleFrameItemIds: () => visibleFrameItemIds(),
     getViewportElement: () => viewportElement,
     getViewportSize: viewportSize,
+    beginRename: setRenamingEntityId,
   })
   const {
     activeTool,
@@ -200,6 +206,9 @@ export function InfiniteCanvas(props: InfiniteCanvasProps) {
           'canvas-viewport--hand': activeTool() === 'hand',
           'canvas-viewport--placing':
             activeTool() !== 'hand' && activeTool() !== 'select',
+          // The frame tool refuses outright where nothing may be created.
+          'canvas-viewport--blocked':
+            activeTool() === 'frame' && gestures.creationType() === null,
         }}
         onWheel={gestures.handleWheel}
         onPointerDown={gestures.handlePointerDown}
@@ -231,6 +240,18 @@ export function InfiniteCanvas(props: InfiniteCanvasProps) {
                       ) === true
                     }
                     isResizing={itemId === frameResizeState()?.itemId}
+                    isRenaming={renamingEntityId() === frame().entity.id}
+                    isRefused={
+                      gestures.refusal()?.entityId === frame().entity.id
+                    }
+                    onBeginRename={() =>
+                      setRenamingEntityId(frame().entity.id)
+                    }
+                    onCommitRename={(name) => {
+                      props.onRenameEntity(frame().entity.id, name)
+                      setRenamingEntityId(null)
+                    }}
+                    onCancelRename={() => setRenamingEntityId(null)}
                     hiddenChildrenHint={hiddenChildrenHintFor(
                       frame().entity.type,
                       frame().childCount,
@@ -252,6 +273,22 @@ export function InfiniteCanvas(props: InfiniteCanvasProps) {
               <SelectionMarquee rect={rect()} scale={viewport().scale} />
             )}
           </Show>
+
+          <Show when={gestures.creationPreview()}>
+            {(rect) => (
+              <div
+                class="creation-preview"
+                aria-hidden="true"
+                style={{
+                  left: `${rect().x}px`,
+                  top: `${rect().y}px`,
+                  width: `${rect().width}px`,
+                  height: `${rect().height}px`,
+                  'border-width': `${2 / viewport().scale}px`,
+                }}
+              />
+            )}
+          </Show>
         </div>
 
         <CanvasToolbar
@@ -259,6 +296,7 @@ export function InfiniteCanvas(props: InfiniteCanvasProps) {
           activeTool={activeTool()}
           scale={viewport().scale}
           tierLabel={currentTierLabel(viewport().scale)}
+          creationType={gestures.creationType()}
           onChooseTool={gestures.chooseTool}
           onZoomBy={zoomBy}
           onStepTier={(direction) => gestures.stepTier(direction)}

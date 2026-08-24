@@ -1,4 +1,4 @@
-import { Show } from 'solid-js'
+import { Show, createEffect } from 'solid-js'
 import { frameChildInsets } from '../../canvas/canvas-geometry'
 import { frameZIndexFor } from '../../canvas/canvas-lod'
 import type { ProductionEntity } from '../../domain/entities'
@@ -18,7 +18,12 @@ export function ProductionFrameCard(props: {
   isSelected: boolean
   isDragging: boolean
   isResizing: boolean
+  isRenaming: boolean
+  isRefused: boolean
   hiddenChildrenHint: string | null
+  onCommitRename: (name: string) => void
+  onCancelRename: () => void
+  onBeginRename: () => void
   onSelect: (entityId: string) => void
   onToggleSelect: (entityId: string) => void
   onPointerDown: (
@@ -36,6 +41,7 @@ export function ProductionFrameCard(props: {
         'production-frame--dragging': props.isDragging,
         'production-frame--resizing': props.isResizing,
         'production-frame--selected': props.isSelected,
+        'production-frame--refused': props.isRefused,
       }}
       style={{
         left: `${props.frame.item.x}px`,
@@ -73,7 +79,20 @@ export function ProductionFrameCard(props: {
           <span>{props.frame.entity.type}</span>
           <span>{statusLabel(props.frame.entity.status)}</span>
         </div>
-        <h3>{props.frame.entity.name}</h3>
+        <Show
+          when={props.isRenaming}
+          fallback={
+            <h3 onDblClick={() => props.onBeginRename()}>
+              {props.frame.entity.name}
+            </h3>
+          }
+        >
+          <FrameNameInput
+            name={props.frame.entity.name}
+            onCommit={props.onCommitRename}
+            onCancel={props.onCancelRename}
+          />
+        </Show>
         <p class="production-frame__children">
           {props.frame.childCount} children
         </p>
@@ -93,5 +112,57 @@ export function ProductionFrameCard(props: {
         aria-hidden="true"
       />
     </article>
+  )
+}
+
+
+// A newly created frame opens straight into this, so naming is part of the
+// creation gesture rather than a second trip to the inspector.
+function FrameNameInput(props: {
+  name: string
+  onCommit: (name: string) => void
+  onCancel: () => void
+}) {
+  let input: HTMLInputElement | undefined
+
+  createEffect(() => {
+    input?.focus()
+    input?.select()
+  })
+
+  function commit(): void {
+    const value = input?.value.trim() ?? ''
+    if (value === '') {
+      props.onCancel()
+      return
+    }
+    props.onCommit(value)
+  }
+
+  return (
+    <input
+      ref={input}
+      class="production-frame__name-input"
+      type="text"
+      value={props.name}
+      aria-label="Frame name"
+      // The card below is a drag handle and the canvas listens for tool keys;
+      // neither should see what happens inside the field.
+      onPointerDown={(event) => event.stopPropagation()}
+      onKeyDown={(event) => {
+        event.stopPropagation()
+
+        if (event.key === 'Enter') {
+          event.preventDefault()
+          commit()
+        }
+
+        if (event.key === 'Escape') {
+          event.preventDefault()
+          props.onCancel()
+        }
+      }}
+      onBlur={commit}
+    />
   )
 }

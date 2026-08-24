@@ -380,6 +380,70 @@
   cursor: crosshair;
 }
 
+.canvas-viewport--blocked {
+  cursor: not-allowed;
+}
+
+/* The frame being drawn, before it exists. */
+.creation-preview {
+  position: absolute;
+  z-index: 210;
+  border: solid var(--selection);
+  border-radius: 10px;
+  background: var(--selection-bg);
+  pointer-events: none;
+}
+
+/* Placing where nothing may be created: the tool says so before the click. */
+.canvas-tools__button--blocked,
+.canvas-tools__button--blocked:hover:not(:disabled) {
+  background: #b91c1c;
+}
+
+/* A refused placement: the frame that cannot take a child says no, rather
+   than the click doing nothing. */
+@keyframes frame-refusal {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  25% {
+    transform: translateX(-4px);
+  }
+  75% {
+    transform: translateX(4px);
+  }
+}
+
+.production-frame--refused {
+  animation: frame-refusal 400ms ease-in-out;
+  outline: 2px solid #b91c1c;
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .production-frame--refused {
+    animation: none;
+  }
+}
+
+.production-frame__name-input {
+  width: 100%;
+  padding: 2px 6px;
+  border: 1px solid var(--selection);
+  border-radius: 6px;
+  color: var(--text-strong);
+  background: var(--panel-bg);
+  font: inherit;
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.production-frame__name-input:focus {
+  outline: 2px solid var(--selection-ring);
+  outline-offset: 1px;
+}
+
 .selection-marquee {
   position: absolute;
   z-index: 200;

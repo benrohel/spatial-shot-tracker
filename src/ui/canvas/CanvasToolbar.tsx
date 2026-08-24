@@ -1,5 +1,6 @@
 import { For, Show } from 'solid-js'
 import { isCanvasToolEnabled } from '../flags'
+import type { EntityType } from '../../domain/entities'
 import type { CanvasToolDefinition, CanvasToolId, ToolState } from './canvas-tools'
 import { canvasTools } from './canvas-tools'
 
@@ -8,6 +9,9 @@ interface CanvasToolbarProps {
   activeTool: CanvasToolId
   scale: number
   tierLabel: string
+  // What the frame tool would create where the pointer is; null where nothing
+  // may be created.
+  creationType: EntityType | null
   onChooseTool: (id: CanvasToolId, options?: { locked?: boolean }) => void
   onZoomBy: (multiplier: number) => void
   onStepTier: (direction: 1 | -1) => void
@@ -25,6 +29,11 @@ export function CanvasToolbar(props: CanvasToolbarProps) {
         {(tool, index) => {
           const enabled = isCanvasToolEnabled(tool.id)
           const isActive = () => props.activeTool === tool.id
+          // The frame tool is context-typed, so it says what it will make.
+          const label = () =>
+            tool.id === 'frame' && isActive() && props.creationType !== null
+              ? props.creationType
+              : tool.label
           const isLocked = () =>
             props.toolState.selected === tool.id && props.toolState.locked
 
@@ -38,6 +47,8 @@ export function CanvasToolbar(props: CanvasToolbarProps) {
                 class="canvas-tools__button"
                 classList={{
                   'canvas-tools__button--active': isActive(),
+                  'canvas-tools__button--blocked':
+                    isActive() && tool.id === 'frame' && props.creationType === null,
                   'canvas-tools__button--locked': isLocked(),
                 }}
                 disabled={!enabled}
@@ -55,7 +66,7 @@ export function CanvasToolbar(props: CanvasToolbarProps) {
                 <span class="canvas-tools__glyph" aria-hidden="true">
                   {tool.glyph}
                 </span>
-                <span class="canvas-tools__label">{tool.label}</span>
+                <span class="canvas-tools__label">{label()}</span>
               </button>
             </>
           )

@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'bun:test'
 
+import { frameChildInsets } from '../canvas/canvas-geometry'
+import type { CanvasItem, NoteItem } from '../canvas/canvas-types'
+import { deriveNestedCanvasLayout } from '../canvas/derive-layout'
 import type { ProductionEntity } from '../domain/entities'
-import { frameChildInsets } from './canvas-geometry'
-import type { CanvasItem, NoteItem } from './canvas-types'
-import { createCanvasStore } from './canvas-store'
-import { deriveNestedCanvasLayout } from './derive-layout'
+import { createEntityId, createWorkspaceStore } from './workspace-store'
 
 const entities: ProductionEntity[] = [
   {
@@ -45,7 +45,7 @@ const entities: ProductionEntity[] = [
 ]
 
 function createStore() {
-  return createCanvasStore(deriveNestedCanvasLayout(entities), entities)
+  return createWorkspaceStore(entities, deriveNestedCanvasLayout(entities))
 }
 
 function itemFor(items: CanvasItem[], entityId: string): CanvasItem {
@@ -56,7 +56,7 @@ function itemFor(items: CanvasItem[], entityId: string): CanvasItem {
   return item
 }
 
-describe('createCanvasStore', () => {
+describe('workspace store', () => {
   it('grows the parent (and ancestors) when a child moves past the edge', () => {
     const store = createStore()
     store.moveEntitiesBy(['shot-2'], 5000, 3000)
@@ -199,10 +199,10 @@ describe('non-frame canvas items', () => {
   }
 
   function createStoreWith(extra: CanvasItem): ReturnType<typeof createStore> {
-    return createCanvasStore(
-      [...deriveNestedCanvasLayout(entities), extra],
-      entities,
-    )
+    return createWorkspaceStore(entities, [
+      ...deriveNestedCanvasLayout(entities),
+      extra,
+    ])
   }
 
   function noteFrom(items: CanvasItem[]): NoteItem {
@@ -259,7 +259,7 @@ describe('non-frame canvas items', () => {
 
 // History is what makes creation and every future mutation safe to try. It has
 // to hold at the store level, not only in the stack's own unit tests.
-describe('canvas store history', () => {
+describe('workspace history', () => {
   it('restores the exact prior layout on undo', () => {
     const store = createStore()
     const before = store.items()
@@ -333,5 +333,121 @@ describe('canvas store history', () => {
     store.undo()
 
     expect(store.items()).toEqual(before)
+  })
+})
+
+// Creating an entity writes to both halves of the workspace. The point of the
+// shared history is that it comes back out as one act.
+describe('creating entities', () => {
+  function createRequest(
+    overrides: Partial<Parameters<ReturnType<typeof createStore>['createEntity']>[0]> = {},
+  ) {
+    return {
+      entityId: 'shot-new',
+      itemId: 'canvas-shot-new',
+      type: 'shot' as const,
+      name: 'SH010_0030',
+      parentId: 'seq-1',
+      rect: { x: 200, y: 200, width: 360, height: 230 },
+      ...overrides,
+    }
+  }
+
+  it('adds the entity and its frame together', () => {
+    const store = createStore()
+
+    store.createEntity(createRequest())
+
+    const entity = store.entities().find((candidate) => candidate.id === 'shot-new')
+    expect(entity?.type).toBe('shot')
+    expect(entity?.parentId).toBe('seq-1')
+    expect(entity?.status).toBe('not-started')
+    expect(itemFor(store.items(), 'shot-new').width).toBe(360)
+  })
+
+  it('grows the parent to contain the new frame', () => {
+    const store = createStore()
+    const sequenceBefore = itemFor(store.items(), 'seq-1')
+
+    store.createEntity(
+      createRequest({
+        rect: {
+          x: sequenceBefore.x + sequenceBefore.width + 400,
+          y: sequenceBefore.y,
+          width: 360,
+          height: 230,
+        },
+      }),
+    )
+
+    const sequenceAfter = itemFor(store.items(), 'seq-1')
+    expect(sequenceAfter.width).toBeGreaterThan(sequenceBefore.width)
+  })
+
+  it('undoes both writes as one entry', () => {
+    const store = createStore()
+    const entitiesBefore = store.entities()
+    const itemsBefore = store.items()
+
+    store.createEntity(createRequest())
+    store.undo()
+
+    expect(store.entities()).toEqual(entitiesBefore)
+    expect(store.items()).toEqual(itemsBefore)
+    expect(store.canUndo()).toBe(false)
+  })
+
+  it('redoes with the same ids, so a rename after redo still lands', () => {
+    const store = createStore()
+
+    store.createEntity(createRequest())
+    store.undo()
+    store.redo()
+
+    expect(
+      store.entities().some((candidate) => candidate.id === 'shot-new'),
+    ).toBe(true)
+  })
+
+  it('refuses a duplicate id instead of forking history', () => {
+    const store = createStore()
+
+    store.createEntity(createRequest())
+    store.createEntity(createRequest())
+
+    expect(
+      store.entities().filter((candidate) => candidate.id === 'shot-new'),
+    ).toHaveLength(1)
+  })
+
+  it('hands out unique ids', () => {
+    expect(createEntityId('shot')).not.toBe(createEntityId('shot'))
+    expect(createEntityId('shot').startsWith('shot-')).toBe(true)
+  })
+})
+
+describe('renaming', () => {
+  it('renames and undoes back to the previous name', () => {
+    const store = createStore()
+    const before = store.entities().find((entity) => entity.id === 'shot-1')?.name
+
+    store.renameEntity('shot-1', 'SH010_9999')
+    expect(
+      store.entities().find((entity) => entity.id === 'shot-1')?.name,
+    ).toBe('SH010_9999')
+
+    store.undo()
+    expect(
+      store.entities().find((entity) => entity.id === 'shot-1')?.name,
+    ).toBe(before)
+  })
+
+  it('does not record a rename to the same name', () => {
+    const store = createStore()
+    const current = store.entities().find((entity) => entity.id === 'shot-1')
+
+    store.renameEntity('shot-1', current?.name ?? '')
+
+    expect(store.canUndo()).toBe(false)
   })
 })

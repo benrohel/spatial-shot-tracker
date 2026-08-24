@@ -6,15 +6,28 @@ import {
   rectContainsRect,
   rectsIntersect,
 } from '../../canvas/canvas-geometry'
-import { minimumSizeFor, nextTierScale } from '../../canvas/canvas-lod'
+import { nextTierScale } from '../../canvas/canvas-lod'
+import { minimumSizeFor } from '../../canvas/canvas-lod'
+import type { EntityType } from '../../domain/entities'
+import { nextEntityName } from '../../domain/naming'
+import {
+  createCanvasItemId,
+  createEntityId,
+} from '../../workspace/workspace-store'
 import { collapseToHighestAncestorIds } from '../../domain/hierarchy'
 import { isEditingText, isFocusableChrome } from '../dom-utils'
 import { isCanvasToolEnabled } from '../flags'
+import {
+  creationRectFor,
+  creationTargetAt,
+  rectBetween,
+} from './canvas-creation'
 import type { CanvasToolId, ToolState } from './canvas-tools'
 import {
   activeToolOf,
   emptyCanvasIntentOf,
   escapeTool,
+  finishPlacement,
   holdSpace,
   initialToolState,
   selectTool,
@@ -62,6 +75,20 @@ interface FrameDragState {
   hasMoved: boolean
 }
 
+// Drawing a new frame. The type is fixed at pointer-down from whatever the
+// frame under the pointer accepts, so it cannot change mid-drag.
+interface CreationState {
+  pointerId: number
+  type: EntityType
+  parentEntityId: string | null
+  parentRect: Rect | null
+  startWorldX: number
+  startWorldY: number
+  currentWorldX: number
+  currentWorldY: number
+  hasMoved: boolean
+}
+
 interface FrameResizeState {
   pointerId: number
   gestureId: string
@@ -101,6 +128,8 @@ function lassoToRect(lasso: LassoState): Rect {
 export interface CanvasGestureContext {
   props: InfiniteCanvasProps
   getViewportSize: () => { width: number; height: number }
+  // Renaming is component state; creation hands straight into it.
+  beginRename: (entityId: string) => void
   // Read lazily: the frame memos are defined after this factory runs.
   productionFrames: Accessor<ProductionFrame[]>
   visibleFrameItemIds: Accessor<string[]>
@@ -119,6 +148,22 @@ export function createCanvasGestures(ctx: CanvasGestureContext) {
   const [viewport, setViewport] = createSignal<Viewport>(initialViewport)
   const [toolState, setToolState] = createSignal<ToolState>(initialToolState)
   const activeTool = createMemo(() => activeToolOf(toolState()))
+  const [creationState, setCreationState] = createSignal<CreationState | null>(
+    null,
+  )
+  // World point under the pointer, tracked only while a placement tool is up,
+  // so the toolbar can name the type that would be created right here.
+  const [hoverPoint, setHoverPoint] = createSignal<{
+    x: number
+    y: number
+  } | null>(null)
+  // Bumped on every refusal so the same frame can pulse twice in a row.
+  const [refusal, setRefusal] = createSignal<{
+    entityId: string
+    token: number
+  } | null>(null)
+  let refusalToken = 0
+  let refusalTimer: ReturnType<typeof setTimeout> | undefined
   const [panState, setPanState] = createSignal<PanState | null>(null)
   const [lassoState, setLassoState] = createSignal<LassoState | null>(null)
   const [frameDragState, setFrameDragState] =
@@ -182,9 +227,141 @@ export function createCanvasGestures(ctx: CanvasGestureContext) {
     })
   }
 
+  function refuse(entityId: string): void {
+    refusalToken += 1
+    setRefusal({ entityId, token: refusalToken })
+    clearTimeout(refusalTimer)
+    refusalTimer = setTimeout(() => setRefusal(null), 420)
+  }
+
+  // Resolves what a press at this point would create, from the frame under it.
+  function targetAt(clientX: number, clientY: number) {
+    const world = screenToWorld(clientX, clientY)
+    return {
+      world,
+      target: creationTargetAt(
+        world,
+        productionFrames(),
+        new Set(visibleFrameItemIds()),
+      ),
+    }
+  }
+
+  // The type the frame tool would create where the pointer is now.
+  const creationType = createMemo<EntityType | null>(() => {
+    if (activeTool() !== 'frame') {
+      return null
+    }
+
+    const point = hoverPoint()
+
+    if (point === null) {
+      return null
+    }
+
+    return creationTargetAt(
+      point,
+      productionFrames(),
+      new Set(visibleFrameItemIds()),
+    ).type
+  })
+
+  function beginCreation(event: PointerEvent, element: HTMLElement): boolean {
+    const { world, target } = targetAt(event.clientX, event.clientY)
+
+    if (target.type === null) {
+      if (target.parent !== null) {
+        refuse(target.parent.entity.id)
+      }
+      return false
+    }
+
+    event.stopPropagation()
+    element.setPointerCapture(event.pointerId)
+    setFrameDragState(null)
+    setFrameResizeState(null)
+    setCreationState({
+      pointerId: event.pointerId,
+      type: target.type,
+      parentEntityId: target.parent?.entity.id ?? null,
+      parentRect: target.parent?.item ?? null,
+      startWorldX: world.x,
+      startWorldY: world.y,
+      currentWorldX: world.x,
+      currentWorldY: world.y,
+      hasMoved: false,
+    })
+    return true
+  }
+
+  function finishCreation(creation: CreationState): void {
+    const drawn = creation.hasMoved
+      ? rectBetween(
+          { x: creation.startWorldX, y: creation.startWorldY },
+          { x: creation.currentWorldX, y: creation.currentWorldY },
+        )
+      : null
+    const rect = creationRectFor(
+      creation.type,
+      creation.parentRect,
+      { x: creation.startWorldX, y: creation.startWorldY },
+      drawn,
+    )
+
+    const parent =
+      creation.parentEntityId === null
+        ? null
+        : (props.productionEntities.find(
+            (entity) => entity.id === creation.parentEntityId,
+          ) ?? null)
+    const siblings = props.productionEntities.filter(
+      (entity) =>
+        entity.parentId === creation.parentEntityId &&
+        entity.type === creation.type,
+    )
+    const entityId = createEntityId(creation.type)
+
+    props.onCreateEntity({
+      entityId,
+      itemId: createCanvasItemId(entityId),
+      type: creation.type,
+      name: nextEntityName(creation.type, siblings, parent),
+      parentId: creation.parentEntityId,
+      rect,
+    })
+    props.onSelectEntity(entityId)
+    // An unlocked tool hands back to Select, so the next drag moves what was
+    // just created instead of making another one.
+    setToolState((current) => finishPlacement(current))
+    ctx.beginRename(entityId)
+  }
+
+  const creationPreview = createMemo<Rect | null>(() => {
+    const creation = creationState()
+
+    if (creation === null || !creation.hasMoved) {
+      return null
+    }
+
+    return creationRectFor(
+      creation.type,
+      creation.parentRect,
+      { x: creation.startWorldX, y: creation.startWorldY },
+      rectBetween(
+        { x: creation.startWorldX, y: creation.startWorldY },
+        { x: creation.currentWorldX, y: creation.currentWorldY },
+      ),
+    )
+  })
+
   function handlePointerDown(
     event: PointerEvent & { currentTarget: HTMLDivElement },
   ) {
+    if (event.button === 0 && activeTool() === 'frame') {
+      beginCreation(event, event.currentTarget)
+      return
+    }
+
     // Middle-drag pans from any tool, the way every canvas app behaves.
     const isMiddleDrag = event.button === 1
 
@@ -227,6 +404,30 @@ export function createCanvasGestures(ctx: CanvasGestureContext) {
   }
 
   function handlePointerMove(event: PointerEvent) {
+    const activeCreation = creationState()
+
+    if (activeCreation?.pointerId === event.pointerId) {
+      const world = screenToWorld(event.clientX, event.clientY)
+      setCreationState({
+        ...activeCreation,
+        currentWorldX: world.x,
+        currentWorldY: world.y,
+        hasMoved:
+          activeCreation.hasMoved ||
+          Math.hypot(
+            world.x - activeCreation.startWorldX,
+            world.y - activeCreation.startWorldY,
+          ) *
+            viewport().scale >=
+            clickMovementThreshold,
+      })
+      return
+    }
+
+    if (activeTool() === 'frame') {
+      setHoverPoint(screenToWorld(event.clientX, event.clientY))
+    }
+
     if (frameResizeState()?.pointerId === event.pointerId) {
       handleResizePointerMove(event)
       return
@@ -309,6 +510,13 @@ export function createCanvasGestures(ctx: CanvasGestureContext) {
       return
     }
 
+    // With a placement tool up, a press on a frame creates inside it rather
+    // than dragging it.
+    if (activeTool() === 'frame') {
+      beginCreation(event, event.currentTarget)
+      return
+    }
+
     const frameRect = event.currentTarget.getBoundingClientRect()
     const resizeHitSize = Math.max(12, 28 * viewport().scale)
     const isResizeCorner =
@@ -357,6 +565,11 @@ export function createCanvasGestures(ctx: CanvasGestureContext) {
   }
 
   function handleFramePointerMove(event: PointerEvent) {
+    if (creationState()?.pointerId === event.pointerId) {
+      handlePointerMove(event)
+      return
+    }
+
     const activeResize = frameResizeState()
 
     if (activeResize?.pointerId === event.pointerId) {
@@ -453,6 +666,11 @@ export function createCanvasGestures(ctx: CanvasGestureContext) {
   }
 
   function handleFramePointerUp(event: PointerEvent) {
+    if (creationState()?.pointerId === event.pointerId) {
+      handlePointerUp(event)
+      return
+    }
+
     const activeResize = frameResizeState()
 
     if (activeResize?.pointerId === event.pointerId) {
@@ -476,6 +694,15 @@ export function createCanvasGestures(ctx: CanvasGestureContext) {
   }
 
   function handlePointerUp(event: PointerEvent) {
+    const activeCreation = creationState()
+
+    if (activeCreation?.pointerId === event.pointerId) {
+      event.stopPropagation()
+      setCreationState(null)
+      finishCreation(activeCreation)
+      return
+    }
+
     if (frameResizeState()?.pointerId === event.pointerId) {
       handleResizePointerUp(event)
       return
@@ -562,6 +789,12 @@ export function createCanvasGestures(ctx: CanvasGestureContext) {
     }
 
     if (event.key === 'Escape') {
+      if (creationState() !== null) {
+        setCreationState(null)
+        event.preventDefault()
+        return
+      }
+
       const next = escapeTool(toolState())
 
       if (next !== toolState()) {
@@ -616,6 +849,7 @@ export function createCanvasGestures(ctx: CanvasGestureContext) {
   window.addEventListener('keyup', handleKeyUp)
   window.addEventListener('blur', releaseSpace)
   onCleanup(() => {
+    clearTimeout(refusalTimer)
     window.removeEventListener('keydown', handleKeyDown, { capture: true })
     window.removeEventListener('keyup', handleKeyUp)
     window.removeEventListener('blur', releaseSpace)
@@ -632,6 +866,9 @@ export function createCanvasGestures(ctx: CanvasGestureContext) {
     frameDragState,
     frameResizeState,
     marqueeRect,
+    creationPreview,
+    creationType,
+    refusal,
     handleWheel,
     handlePointerDown,
     handlePointerMove,

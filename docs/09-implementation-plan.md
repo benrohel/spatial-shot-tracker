@@ -74,7 +74,7 @@ Landed on `canvas-foundation`: b12f202, cce72b2, ba070c9, b06e88b.
 - Landed with the creation and comment tools visible but disabled behind
   `src/ui/flags.ts`, so the pill's shape is real while A2/A3/D2 are pending.
 
-**A2 — Typed creation** · L
+**A2 — Typed creation** · L · done
 - `domain/entities.ts`: promote `childFrameTypeFor` to `childEntityTypeFor` +
   `canContain(parent, child)` — one source of truth for legality.
 - `commands/create-entity.ts`: writes a `ProductionEntity` and a `CanvasItem`,
@@ -83,8 +83,11 @@ Landed on `canvas-foundation`: b12f202, cce72b2, ba070c9, b06e88b.
 - Inline title edit on create; blocked cursor + refusal pulse on illegal targets.
 - Tests: legality matrix across all type pairs; naming series including gaps.
 - Done when: a project can be built from empty canvas to a version, and undone.
+- The two stores now share one history through `src/workspace/workspace-store.ts`:
+  canvas commands are lifted into a workspace state so creation's two writes
+  undo as one act.
 
-**A3 — Note, image, arrow artifacts** · M (needs 0.3)
+**A3 — Note, image, arrow artifacts** · M (needs 0.3) — flip `flags.canvasArtifactTools`
 **A4 — Selection upgrades** · M — tier-constrained marquee, `Enter`/`Esc`/`Tab`
 hierarchy walk, `Alt`-drag duplicate, arrow-key nudge.
 **A5 — Snapping** · M — pure `snapRect(moving, siblings, tolerance)` in
@@ -163,5 +166,5 @@ their shape depends on what those tracks settle on.
 
 ## Next step
 
-A2 (typed creation) — it flips `flags.canvasCreationTools` on and gives the
-frame tool something to do. C1, C2 and D1 remain available to run in parallel.
+A3 (note, image, arrow artifacts) or A4 (selection upgrades). C1, C2 and D1
+remain available to run in parallel.

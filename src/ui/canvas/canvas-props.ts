@@ -1,4 +1,5 @@
 import type { Rect } from '../../canvas/canvas-geometry'
+import type { CreateEntityRequest } from '../../workspace/workspace-store'
 import type { CanvasItem } from '../../canvas/canvas-types'
 import type { ProductionEntity } from '../../domain/entities'
 import type { MediaItem } from '../../domain/media'
@@ -32,4 +33,6 @@ export interface InfiniteCanvasProps {
     minHeight: number,
     gestureId?: string,
   ) => void
+  onCreateEntity: (request: CreateEntityRequest) => void
+  onRenameEntity: (entityId: string, name: string) => void
 }

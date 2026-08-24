@@ -4,8 +4,10 @@ import type { CanvasToolId } from './canvas/canvas-tools'
 // Keeping them behind a flag beats a long-lived branch: the shape is visible,
 // the behaviour is honest about not existing.
 export const flags = {
-  // A2/A3 — typed entity creation and freeform artifacts.
-  canvasCreationTools: false,
+  // A2 — typed entity creation.
+  canvasFrameTool: true,
+  // A3 — freeform artifacts.
+  canvasArtifactTools: false,
   // D2 — comment pins.
   canvasCommentTool: false,
 }
@@ -15,8 +17,12 @@ export function isCanvasToolEnabled(id: CanvasToolId): boolean {
     return flags.canvasCommentTool
   }
 
-  if (id === 'frame' || id === 'note' || id === 'image' || id === 'arrow') {
-    return flags.canvasCreationTools
+  if (id === 'frame') {
+    return flags.canvasFrameTool
+  }
+
+  if (id === 'note' || id === 'image' || id === 'arrow') {
+    return flags.canvasArtifactTools
   }
 
   return true
