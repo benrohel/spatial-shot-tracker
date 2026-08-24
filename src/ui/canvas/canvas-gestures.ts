@@ -1,13 +1,25 @@
 import type { Accessor } from 'solid-js'
-import { createMemo, createSignal } from 'solid-js'
+import { createMemo, createSignal, onCleanup } from 'solid-js'
 import type { Rect } from '../../canvas/canvas-geometry'
 import {
   clamp,
   rectContainsRect,
   rectsIntersect,
 } from '../../canvas/canvas-geometry'
-import { minimumSizeFor } from '../../canvas/canvas-lod'
+import { minimumSizeFor, nextTierScale } from '../../canvas/canvas-lod'
 import { collapseToHighestAncestorIds } from '../../domain/hierarchy'
+import { isEditingText, isFocusableChrome } from '../dom-utils'
+import { isCanvasToolEnabled } from '../flags'
+import type { CanvasToolId, ToolState } from './canvas-tools'
+import {
+  activeToolOf,
+  emptyCanvasIntentOf,
+  escapeTool,
+  holdSpace,
+  initialToolState,
+  selectTool,
+  toolForShortcut,
+} from './canvas-tools'
 import type { ProductionFrame } from './frame-types'
 import type { InfiniteCanvasProps } from './canvas-props'
 
@@ -16,8 +28,6 @@ interface Viewport {
   y: number
   scale: number
 }
-
-type CanvasMode = 'pan' | 'select'
 
 interface PanState {
   pointerId: number
@@ -90,6 +100,7 @@ function lassoToRect(lasso: LassoState): Rect {
 
 export interface CanvasGestureContext {
   props: InfiniteCanvasProps
+  getViewportSize: () => { width: number; height: number }
   // Read lazily: the frame memos are defined after this factory runs.
   productionFrames: Accessor<ProductionFrame[]>
   visibleFrameItemIds: Accessor<string[]>
@@ -106,7 +117,8 @@ export function createCanvasGestures(ctx: CanvasGestureContext) {
   const visibleFrameItemIds = ctx.visibleFrameItemIds
 
   const [viewport, setViewport] = createSignal<Viewport>(initialViewport)
-  const [canvasMode, setCanvasMode] = createSignal<CanvasMode>('pan')
+  const [toolState, setToolState] = createSignal<ToolState>(initialToolState)
+  const activeTool = createMemo(() => activeToolOf(toolState()))
   const [panState, setPanState] = createSignal<PanState | null>(null)
   const [lassoState, setLassoState] = createSignal<LassoState | null>(null)
   const [frameDragState, setFrameDragState] =
@@ -139,8 +151,22 @@ export function createCanvasGestures(ctx: CanvasGestureContext) {
 
     const current = viewport()
     const rect = event.currentTarget.getBoundingClientRect()
+
+    // A trackpad pinch arrives as ctrl+wheel. A plain wheel scrolls, which on
+    // an infinite canvas means pan — the only way to reach the rest of the map
+    // without leaving the Select tool.
+    if (!event.ctrlKey && !event.metaKey) {
+      setViewport({
+        ...current,
+        x: current.x - event.deltaX,
+        y: current.y - event.deltaY,
+      })
+      return
+    }
+
+    // Exponential so a pinch feels linear at every zoom.
     const nextScale = clamp(
-      current.scale * (event.deltaY > 0 ? 0.9 : 1.1),
+      current.scale * Math.exp(-event.deltaY * 0.01),
       minScale,
       maxScale,
     )
@@ -159,15 +185,22 @@ export function createCanvasGestures(ctx: CanvasGestureContext) {
   function handlePointerDown(
     event: PointerEvent & { currentTarget: HTMLDivElement },
   ) {
-    if (event.button !== 0) {
+    // Middle-drag pans from any tool, the way every canvas app behaves.
+    const isMiddleDrag = event.button === 1
+
+    if (event.button !== 0 && !isMiddleDrag) {
       return
     }
 
     event.currentTarget.setPointerCapture(event.pointerId)
 
-    // Shift+drag always lassos; otherwise the toolbar mode decides whether an
+    // Shift+drag always lassos; otherwise the tool in effect decides whether an
     // empty-canvas drag pans the viewport or draws a marquee.
-    if (canvasMode() === 'select' || event.shiftKey) {
+    const marquees =
+      !isMiddleDrag &&
+      (event.shiftKey || emptyCanvasIntentOf(toolState()) === 'marquee')
+
+    if (marquees) {
       const world = screenToWorld(event.clientX, event.clientY)
       setLassoState({
         pointerId: event.pointerId,
@@ -478,17 +511,122 @@ export function createCanvasGestures(ctx: CanvasGestureContext) {
     }
   }
 
-  function zoomBy(multiplier: number): void {
-    setViewport((current) => ({
-      ...current,
-      scale: clamp(current.scale * multiplier, minScale, maxScale),
-    }))
+  // Zooming from the toolbar or the keyboard holds the centre of the viewport
+  // still; only the wheel zooms toward the pointer.
+  function zoomToScale(nextScale: number): void {
+    const size = ctx.getViewportSize()
+
+    setViewport((current) => {
+      const scale = clamp(nextScale, minScale, maxScale)
+      const centreX = size.width / 2
+      const centreY = size.height / 2
+      const worldX = (centreX - current.x) / current.scale
+      const worldY = (centreY - current.y) / current.scale
+
+      return {
+        x: centreX - worldX * scale,
+        y: centreY - worldY * scale,
+        scale,
+      }
+    })
   }
+
+  function zoomBy(multiplier: number): void {
+    zoomToScale(viewport().scale * multiplier)
+  }
+
+  // Steps the viewport between tier presets: "show me the shots".
+  function stepTier(direction: 1 | -1): boolean {
+    const scale = nextTierScale(viewport().scale, direction)
+
+    if (scale === null) {
+      return false
+    }
+
+    zoomToScale(scale)
+    return true
+  }
+
+  function chooseTool(id: CanvasToolId, options: { locked?: boolean } = {}): void {
+    if (!isCanvasToolEnabled(id)) {
+      return
+    }
+    setToolState((current) => selectTool(current, id, options))
+  }
+
+  // Registered in the capture phase so Escape can de-escalate the tool before
+  // the window-level fallback in App.tsx clears the selection.
+  function handleKeyDown(event: KeyboardEvent): void {
+    if (isEditingText(event.target) || event.altKey) {
+      return
+    }
+
+    if (event.key === 'Escape') {
+      const next = escapeTool(toolState())
+
+      if (next !== toolState()) {
+        setToolState(next)
+        event.preventDefault()
+      }
+      return
+    }
+
+    if (event.metaKey || event.ctrlKey) {
+      return
+    }
+
+    if (event.key === ' ') {
+      if (isFocusableChrome(event.target)) {
+        return
+      }
+      if (!event.repeat) {
+        setToolState((current) => holdSpace(current, true))
+      }
+      event.preventDefault()
+      return
+    }
+
+    if (event.key === '[' || event.key === ']') {
+      if (stepTier(event.key === ']' ? 1 : -1)) {
+        event.preventDefault()
+      }
+      return
+    }
+
+    const tool = toolForShortcut(event.key)
+
+    if (tool !== null && isCanvasToolEnabled(tool)) {
+      chooseTool(tool)
+      event.preventDefault()
+    }
+  }
+
+  function handleKeyUp(event: KeyboardEvent): void {
+    if (event.key === ' ') {
+      setToolState((current) => holdSpace(current, false))
+    }
+  }
+
+  // A window that loses focus mid-hold would otherwise keep the hand tool on.
+  function releaseSpace(): void {
+    setToolState((current) => holdSpace(current, false))
+  }
+
+  window.addEventListener('keydown', handleKeyDown, { capture: true })
+  window.addEventListener('keyup', handleKeyUp)
+  window.addEventListener('blur', releaseSpace)
+  onCleanup(() => {
+    window.removeEventListener('keydown', handleKeyDown, { capture: true })
+    window.removeEventListener('keyup', handleKeyUp)
+    window.removeEventListener('blur', releaseSpace)
+  })
 
   return {
     viewport,
-    canvasMode,
-    setCanvasMode,
+    toolState,
+    activeTool,
+    chooseTool,
+    stepTier,
     panState,
     lassoState,
     frameDragState,
@@ -502,5 +640,6 @@ export function createCanvasGestures(ctx: CanvasGestureContext) {
     handleFramePointerMove,
     handleFramePointerUp,
     zoomBy,
+    zoomToScale,
   }
 }

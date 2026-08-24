@@ -109,3 +109,48 @@ export function hiddenChildrenHintFor(
   const label = childCount === 1 ? childType : `${childType}s`
   return `${childCount} ${label} — zoom in`
 }
+
+// Zoom presets, one per revealed tier. Stepping between them is how the
+// keyboard navigates a typed canvas: "show me the shots" rather than "zoom in
+// some amount". Each scale sits just past that tier's reveal threshold.
+export interface TierStep {
+  type: EntityType
+  label: string
+  scale: number
+}
+
+export const tierSteps: TierStep[] = [
+  { type: 'sequence', label: 'Sequences', scale: 0.22 },
+  { type: 'shot', label: 'Shots', scale: 0.42 },
+  { type: 'task', label: 'Tasks', scale: 0.75 },
+  { type: 'version', label: 'Versions', scale: 1.1 },
+]
+
+const tierEpsilon = 0.001
+
+// The deepest tier actually revealed at this scale.
+export function currentTierIndex(scale: number): number {
+  let index = 0
+  for (let step = 0; step < tierSteps.length; step += 1) {
+    if (scale >= tierSteps[step].scale - tierEpsilon) {
+      index = step
+    }
+  }
+  return index
+}
+
+export function currentTierLabel(scale: number): string {
+  return tierSteps[currentTierIndex(scale)].label
+}
+
+// Null at either end of the ladder, so the caller can leave the viewport alone.
+export function nextTierScale(scale: number, direction: 1 | -1): number | null {
+  const current = currentTierIndex(scale)
+  const target = current + direction
+
+  if (target < 0 || target >= tierSteps.length) {
+    return null
+  }
+
+  return tierSteps[target].scale
+}

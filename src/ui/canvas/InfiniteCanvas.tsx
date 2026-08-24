@@ -6,13 +6,18 @@ import {
   distributeRects,
   layoutRectsInGrid,
 } from '../../canvas/canvas-geometry'
-import { hiddenChildrenHintFor, zoomThresholdFor } from '../../canvas/canvas-lod'
+import {
+  currentTierLabel,
+  hiddenChildrenHintFor,
+  zoomThresholdFor,
+} from '../../canvas/canvas-lod'
 import { isProductionFrameItem } from '../../canvas/canvas-types'
 import { isProductionFrameType } from '../../domain/entities'
 import type { MediaItem } from '../../domain/media'
 import { findLatestMediaForEntity } from '../../domain/media'
 import type { EntityNote } from '../../domain/notes'
 import { getNotesForEntity } from '../../domain/notes'
+import { CanvasToolbar } from './CanvasToolbar'
 import { ProductionFrameCard } from './ProductionFrameCard'
 import { QuickLayoutOverlay } from './QuickLayoutOverlay'
 import { SelectionMarquee } from './SelectionMarquee'
@@ -22,26 +27,27 @@ import type { ProductionFrame } from './frame-types'
 
 export function InfiniteCanvas(props: InfiniteCanvasProps) {
   let viewportElement: HTMLDivElement | undefined
+  const [viewportSize, setViewportSize] = createSignal({
+    width: 0,
+    height: 0,
+  })
   const gestures = createCanvasGestures({
     props,
     productionFrames: () => productionFrames(),
     visibleFrameItemIds: () => visibleFrameItemIds(),
     getViewportElement: () => viewportElement,
+    getViewportSize: viewportSize,
   })
   const {
-    viewport,
-    canvasMode,
-    setCanvasMode,
+    activeTool,
     frameDragState,
     frameResizeState,
     marqueeRect,
     panState,
+    toolState,
+    viewport,
     zoomBy,
   } = gestures
-  const [viewportSize, setViewportSize] = createSignal({
-    width: 0,
-    height: 0,
-  })
 
   onMount(() => {
     if (viewportElement === undefined) {
@@ -186,48 +192,14 @@ export function InfiniteCanvas(props: InfiniteCanvasProps) {
 
   return (
     <section class="canvas-panel" aria-label="Spatial canvas">
-      <header class="canvas-toolbar">
-        <div>
-          <p class="eyebrow">Canvas</p>
-          <h2>Semantic Production Map</h2>
-        </div>
-        <div class="canvas-toolbar__controls">
-          <div class="mode-toggle" role="group" aria-label="Canvas mode">
-            <button
-              type="button"
-              aria-pressed={canvasMode() === 'pan'}
-              title="Pan mode — drag empty canvas to pan"
-              onClick={() => setCanvasMode('pan')}
-            >
-              Pan
-            </button>
-            <button
-              type="button"
-              aria-pressed={canvasMode() === 'select'}
-              title="Select mode — drag empty canvas to lasso-select"
-              onClick={() => setCanvasMode('select')}
-            >
-              Select
-            </button>
-          </div>
-          <div class="zoom-controls" aria-label="Zoom controls">
-            <button type="button" aria-label="Zoom out" onClick={() => zoomBy(0.85)}>
-              -
-            </button>
-            <span>{Math.round(viewport().scale * 100)}%</span>
-            <button type="button" aria-label="Zoom in" onClick={() => zoomBy(1.18)}>
-              +
-            </button>
-          </div>
-        </div>
-      </header>
-
       <div
         ref={viewportElement}
         class="canvas-viewport"
         classList={{
           'canvas-viewport--panning': panState() !== null,
-          'canvas-viewport--select': canvasMode() === 'select',
+          'canvas-viewport--hand': activeTool() === 'hand',
+          'canvas-viewport--placing':
+            activeTool() !== 'hand' && activeTool() !== 'select',
         }}
         onWheel={gestures.handleWheel}
         onPointerDown={gestures.handlePointerDown}
@@ -281,6 +253,16 @@ export function InfiniteCanvas(props: InfiniteCanvasProps) {
             )}
           </Show>
         </div>
+
+        <CanvasToolbar
+          toolState={toolState()}
+          activeTool={activeTool()}
+          scale={viewport().scale}
+          tierLabel={currentTierLabel(viewport().scale)}
+          onChooseTool={gestures.chooseTool}
+          onZoomBy={zoomBy}
+          onStepTier={(direction) => gestures.stepTier(direction)}
+        />
 
         <Show when={selectedFrames().length >= 2 && selectionBounds()}>
           {(bounds) => (

@@ -1,5 +1,8 @@
+/* The shell fills the window and never scrolls: both panels scroll inside
+   themselves, and the canvas keeps its floating chrome on screen. */
 .app-shell {
-  min-height: 100svh;
+  height: 100svh;
+  overflow: hidden;
   display: grid;
   grid-template-columns: 320px minmax(0, 1fr) 300px;
   color: var(--text);
@@ -203,101 +206,154 @@
 .canvas-panel {
   min-width: 0;
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
   background: var(--canvas-bg);
 }
 
-.canvas-toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 18px;
-  padding: 18px 22px;
-  border-bottom: 1px solid var(--border);
-  background: color-mix(in srgb, var(--panel-bg) 92%, transparent);
-  backdrop-filter: blur(16px);
-}
-
-.canvas-toolbar__controls {
+/* The tool pill floats over the canvas: chrome stays quiet, and the whole
+   panel is drawing surface. */
+.canvas-tools {
+  position: absolute;
+  left: 50%;
+  bottom: 20px;
+  z-index: 300;
+  transform: translateX(-50%);
   display: inline-flex;
   align-items: center;
-  gap: 10px;
-}
-
-.mode-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 5px;
+  gap: 2px;
+  padding: 6px;
   border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--surface);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--panel-bg) 88%, transparent);
+  backdrop-filter: blur(18px);
+  box-shadow:
+    0 1px 2px rgba(15, 23, 42, 0.06),
+    0 12px 32px rgba(15, 23, 42, 0.14);
 }
 
-.mode-toggle button {
-  height: 32px;
-  padding: 0 12px;
+.canvas-tools__divider {
+  width: 1px;
+  height: 22px;
+  margin: 0 6px;
+  background: var(--border);
+}
+
+.canvas-tools__button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 34px;
+  padding: 0 9px;
   border: 0;
-  border-radius: 6px;
+  border-radius: 9px;
   color: var(--text-strong);
-  background: var(--button-bg);
+  background: transparent;
+  font: inherit;
   font-size: 13px;
   font-weight: 600;
   cursor: pointer;
+  transition: background 120ms ease-out, color 120ms ease-out;
 }
 
-.mode-toggle button:hover {
+.canvas-tools__button:hover:not(:disabled) {
   background: var(--button-hover);
 }
 
-.mode-toggle button:focus-visible {
+.canvas-tools__button:focus-visible {
   outline: 2px solid var(--selection);
   outline-offset: 2px;
 }
 
-.mode-toggle button[aria-pressed='true'] {
+.canvas-tools__button:disabled {
+  color: var(--muted);
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.canvas-tools__button--active {
   color: #ffffff;
   background: var(--selection);
 }
 
-.zoom-controls {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 5px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--surface);
+.canvas-tools__button--active:hover:not(:disabled) {
+  background: var(--selection);
 }
 
-.zoom-controls button {
-  width: 32px;
-  height: 32px;
+/* A locked placement tool keeps placing; the ring says it will not hand back
+   to Select after the next drop. */
+.canvas-tools__button--locked {
+  box-shadow: inset 0 0 0 2px var(--selection-ring);
+}
+
+.canvas-tools__glyph {
+  font-size: 15px;
+  line-height: 1;
+}
+
+/* Only the active tool spells itself out, so the pill stays narrow. */
+.canvas-tools__label {
+  display: none;
+}
+
+.canvas-tools__button--active .canvas-tools__label {
+  display: inline;
+}
+
+.canvas-tools__zoom {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.canvas-tools__step {
+  width: 28px;
+  height: 34px;
   border: 0;
-  border-radius: 6px;
+  border-radius: 9px;
   color: var(--text-strong);
-  background: var(--button-bg);
+  background: transparent;
   font: inherit;
+  font-size: 14px;
+  font-weight: 700;
   cursor: pointer;
 }
 
-.zoom-controls button:hover {
+.canvas-tools__step:hover {
   background: var(--button-hover);
 }
 
-.zoom-controls span {
-  min-width: 52px;
-  color: var(--muted);
-  font-size: 13px;
+.canvas-tools__step:focus-visible {
+  outline: 2px solid var(--selection);
+  outline-offset: 2px;
+}
+
+.canvas-tools__readout {
+  display: inline-grid;
+  justify-items: center;
+  gap: 1px;
+  min-width: 74px;
+  padding: 0 4px;
+}
+
+.canvas-tools__tier {
+  color: var(--text-strong);
+  font-size: 11px;
   font-weight: 700;
-  text-align: center;
+  letter-spacing: 0.03em;
+}
+
+.canvas-tools__scale {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 
 .canvas-viewport {
   position: relative;
   min-height: 0;
   overflow: hidden;
-  cursor: grab;
+  cursor: default;
   touch-action: none;
   background-color: var(--canvas-bg);
   background-image:
@@ -312,11 +368,15 @@
     32px 32px;
 }
 
+.canvas-viewport--hand {
+  cursor: grab;
+}
+
 .canvas-viewport--panning {
   cursor: grabbing;
 }
 
-.canvas-viewport--select {
+.canvas-viewport--placing {
   cursor: crosshair;
 }
 

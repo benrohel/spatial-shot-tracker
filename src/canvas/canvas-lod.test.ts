@@ -2,8 +2,11 @@ import { describe, expect, it } from 'bun:test'
 
 import {
   childFrameTypeFor,
+  currentTierLabel,
   frameZIndexFor,
   hiddenChildrenHintFor,
+  nextTierScale,
+  tierSteps,
   zoomThresholdFor,
 } from './canvas-lod'
 
@@ -53,5 +56,36 @@ describe('hiddenChildrenHintFor', () => {
   it('counts hidden children and pluralises', () => {
     expect(hiddenChildrenHintFor('sequence', 3, 0.1)).toBe('3 shots — zoom in')
     expect(hiddenChildrenHintFor('sequence', 1, 0.1)).toBe('1 shot — zoom in')
+  })
+})
+
+describe('tier stepping', () => {
+  it('names the deepest revealed tier', () => {
+    expect(currentTierLabel(0.1)).toBe('Sequences')
+    expect(currentTierLabel(0.5)).toBe('Shots')
+    expect(currentTierLabel(0.8)).toBe('Tasks')
+    expect(currentTierLabel(2)).toBe('Versions')
+  })
+
+  it('steps to the next tier preset in either direction', () => {
+    expect(nextTierScale(0.22, 1)).toBe(0.42)
+    expect(nextTierScale(0.42, -1)).toBe(0.22)
+  })
+
+  it('steps from between presets, relative to the tier actually revealed', () => {
+    // 0.3 still shows sequences, so stepping in reaches shots — not tasks.
+    expect(nextTierScale(0.3, 1)).toBe(0.42)
+    expect(nextTierScale(0.3, -1)).toBeNull()
+  })
+
+  it('stops at both ends of the ladder', () => {
+    expect(nextTierScale(0.05, -1)).toBeNull()
+    expect(nextTierScale(2.4, 1)).toBeNull()
+  })
+
+  it('reveals its tier at every preset scale', () => {
+    for (const step of tierSteps) {
+      expect(step.scale).toBeGreaterThanOrEqual(zoomThresholdFor(step.type))
+    }
   })
 })

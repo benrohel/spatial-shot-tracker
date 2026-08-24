@@ -65,12 +65,14 @@ Landed on `canvas-foundation`: b12f202, cce72b2, ba070c9, b06e88b.
 
 ## Track A — Interaction shell
 
-**A1 — Tool state machine + toolbar** · M
+**A1 — Tool state machine + toolbar** · M · done
 - New `ui/toolbar/ToolPill.tsx`; `activeTool` signal replaces `CanvasMode`.
 - Delete the `canvas-toolbar` title block and Pan/Select toggle; move zoom into
   the pill and add the `[` / `]` tier stepper.
 - Space-hold hand, one-shot vs sticky tools, Escape de-escalation ladder.
 - Done when: every gesture in today's build still works, driven by the new tools.
+- Landed with the creation and comment tools visible but disabled behind
+  `src/ui/flags.ts`, so the pill's shape is real while A2/A3/D2 are pending.
 
 **A2 — Typed creation** · L
 - `domain/entities.ts`: promote `childFrameTypeFor` to `childEntityTypeFor` +
@@ -161,5 +163,5 @@ their shape depends on what those tracks settle on.
 
 ## Next step
 
-Track 0 is done, so A1 (tool state machine + toolbar) is unblocked. C1, C2 and
-D1 remain available to run in parallel.
+A2 (typed creation) — it flips `flags.canvasCreationTools` on and gives the
+frame tool something to do. C1, C2 and D1 remain available to run in parallel.

@@ -31,8 +31,13 @@ One `activeTool` signal owns pointer intent. `InfiniteCanvas`'s current
   Figma-style.
 - **Escape always de-escalates**: cancel drag → cancel tool → clear selection.
   The existing `defaultPrevented` convention in `App.tsx` stays the arbiter.
-- Hand and zoom are always available regardless of active tool (space, wheel,
-  pinch), so navigation never costs a mode switch.
+- Hand and zoom are always available regardless of active tool, so navigation
+  never costs a mode switch:
+  - plain wheel / two-finger scroll **pans**; pinch (which arrives as
+    ctrl+wheel) **zooms** toward the pointer, exponentially so it feels linear
+    at every scale
+  - space-hold and middle-drag pan from any tool
+  - the toolbar and keyboard zoom around the viewport centre, not the origin
 
 ## Toolbar
 
