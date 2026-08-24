@@ -48,12 +48,45 @@ function App() {
     setSelectedEntityIds([])
   }
 
+  // Typing in a field must never reach the canvas shortcuts.
+  function isEditingText(target: EventTarget | null): boolean {
+    if (!(target instanceof HTMLElement)) {
+      return false
+    }
+    return (
+      target.isContentEditable ||
+      target.tagName === 'INPUT' ||
+      target.tagName === 'TEXTAREA' ||
+      target.tagName === 'SELECT'
+    )
+  }
+
   // Grid-picker (and any future popover) consumes Escape via preventDefault
   // before it reaches this fallback, so closing a popover never also clears
   // the selection.
   function handleWindowKeyDown(event: KeyboardEvent): void {
     if (event.key === 'Escape' && !event.defaultPrevented) {
       clearSelection()
+      return
+    }
+
+    if (isEditingText(event.target) || event.defaultPrevented) {
+      return
+    }
+
+    const isUndoChord =
+      (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'z'
+
+    if (!isUndoChord) {
+      return
+    }
+
+    event.preventDefault()
+
+    if (event.shiftKey) {
+      canvasStore.redo()
+    } else {
+      canvasStore.undo()
     }
   }
 
@@ -166,8 +199,8 @@ function App() {
         onToggleEntitySelection={toggleEntitySelection}
         onSetSelection={(entityIds) => setSelectedEntityIds(entityIds)}
         onClearSelection={clearSelection}
-        onMoveEntities={(entityIds, deltaX, deltaY) => {
-          canvasStore.moveEntitiesBy(entityIds, deltaX, deltaY)
+        onMoveEntities={(entityIds, deltaX, deltaY, gestureId) => {
+          canvasStore.moveEntitiesBy(entityIds, deltaX, deltaY, gestureId)
         }}
         onArrangeEntities={(entityIds, arrange) => {
           canvasStore.arrangeEntities(entityIds, arrange)
@@ -178,6 +211,7 @@ function App() {
           deltaHeight,
           minWidth,
           minHeight,
+          gestureId,
         ) => {
           canvasStore.resizeItemBy(
             itemId,
@@ -185,6 +219,7 @@ function App() {
             deltaHeight,
             minWidth,
             minHeight,
+            gestureId,
           )
         }}
       />

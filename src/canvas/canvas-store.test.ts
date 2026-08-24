@@ -256,3 +256,82 @@ describe('non-frame canvas items', () => {
     expect(noteFrom(store.items())).toEqual(loose)
   })
 })
+
+// History is what makes creation and every future mutation safe to try. It has
+// to hold at the store level, not only in the stack's own unit tests.
+describe('canvas store history', () => {
+  it('restores the exact prior layout on undo', () => {
+    const store = createStore()
+    const before = store.items()
+
+    store.moveEntitiesBy(['shot-1'], 500, 200)
+    expect(store.items()).not.toEqual(before)
+
+    store.undo()
+    expect(store.items()).toEqual(before)
+  })
+
+  it('keeps one entry for a whole drag', () => {
+    const store = createStore()
+    const before = store.items()
+
+    // 60 pointer moves, as one gesture.
+    for (let step = 0; step < 60; step += 1) {
+      store.moveEntitiesBy(['shot-1'], 3, 1, 'drag-1')
+    }
+
+    const shot = itemFor(store.items(), 'shot-1')
+    expect(shot.x).toBe(itemFor(before, 'shot-1').x + 180)
+
+    store.undo()
+    expect(store.items()).toEqual(before)
+    expect(store.canUndo()).toBe(false)
+  })
+
+  it('separates a resize gesture from the drag before it', () => {
+    const store = createStore()
+    const start = store.items()
+    const shotId = itemFor(start, 'shot-1').id
+
+    store.moveEntitiesBy(['shot-1'], 40, 0, 'drag-1')
+    const afterDrag = store.items()
+    store.resizeItemBy(shotId, 60, 40, 100, 100, 'resize-1')
+    store.resizeItemBy(shotId, 60, 40, 100, 100, 'resize-1')
+
+    store.undo()
+    expect(store.items()).toEqual(afterDrag)
+
+    store.undo()
+    expect(store.items()).toEqual(start)
+  })
+
+  it('redoes an undone move', () => {
+    const store = createStore()
+    store.moveEntitiesBy(['shot-1'], 120, 0)
+    const moved = store.items()
+
+    store.undo()
+    store.redo()
+
+    expect(store.items()).toEqual(moved)
+    expect(store.canRedo()).toBe(false)
+  })
+
+  it('does not record a move of zero', () => {
+    const store = createStore()
+    store.moveEntitiesBy(['shot-1'], 0, 0)
+    expect(store.canUndo()).toBe(false)
+  })
+
+  it('undoes an arrange in one step', () => {
+    const store = createStore()
+    const before = store.items()
+
+    store.arrangeEntities(['shot-1', 'shot-2'], (rects) =>
+      rects.map((rect, index) => ({ ...rect, x: index * 900 })),
+    )
+    store.undo()
+
+    expect(store.items()).toEqual(before)
+  })
+})

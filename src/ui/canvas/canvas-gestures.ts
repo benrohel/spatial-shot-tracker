@@ -41,6 +41,8 @@ interface LassoState {
 
 interface FrameDragState {
   pointerId: number
+  // Shared by every move this drag emits, so history keeps one entry for it.
+  gestureId: string
   pressedEntityId: string
   entityIds: string[]
   startX: number
@@ -52,6 +54,7 @@ interface FrameDragState {
 
 interface FrameResizeState {
   pointerId: number
+  gestureId: string
   itemId: string
   lastX: number
   lastY: number
@@ -70,6 +73,9 @@ const initialViewport: Viewport = {
 // A press that travels less than this many screen pixels counts as a click
 // (clear selection / select) instead of a pan, lasso, or drag.
 const clickMovementThreshold = 4
+
+// Monotonic per session; only ever compared for equality.
+let gestureSequence = 0
 
 function lassoToRect(lasso: LassoState): Rect {
   const left = Math.min(lasso.startWorldX, lasso.currentWorldX)
@@ -303,8 +309,10 @@ export function createCanvasGestures(ctx: CanvasGestureContext) {
     }
 
     setFrameResizeState(null)
+    gestureSequence += 1
     setFrameDragState({
       pointerId: event.pointerId,
+      gestureId: `drag-${gestureSequence}`,
       pressedEntityId: frame.entity.id,
       entityIds: dragEntityIds,
       startX: event.clientX,
@@ -336,6 +344,7 @@ export function createCanvasGestures(ctx: CanvasGestureContext) {
       activeDrag.entityIds,
       (event.clientX - activeDrag.lastX) / currentScale,
       (event.clientY - activeDrag.lastY) / currentScale,
+      activeDrag.gestureId,
     )
     setFrameDragState({
       ...activeDrag,
@@ -364,8 +373,10 @@ export function createCanvasGestures(ctx: CanvasGestureContext) {
     setFrameDragState(null)
 
     const minimumSize = minimumSizeFor(frame.entity.type)
+    gestureSequence += 1
     setFrameResizeState({
       pointerId: event.pointerId,
+      gestureId: `resize-${gestureSequence}`,
       itemId: frame.item.id,
       lastX: event.clientX,
       lastY: event.clientY,
@@ -390,6 +401,7 @@ export function createCanvasGestures(ctx: CanvasGestureContext) {
       (event.clientY - activeResize.lastY) / currentScale,
       activeResize.minWidth,
       activeResize.minHeight,
+      activeResize.gestureId,
     )
     setFrameResizeState({
       ...activeResize,

@@ -1,4 +1,6 @@
 import { createSignal } from 'solid-js'
+import type { Command } from '../commands/command-stack'
+import { createCommandStack } from '../commands/command-stack'
 import type { ProductionEntity } from '../domain/entities'
 import { collectEntityAndDescendantIds } from '../domain/hierarchy'
 import type { Rect } from './canvas-geometry'
@@ -12,15 +14,27 @@ import { isProductionFrameItem } from './canvas-types'
 
 export interface CanvasStore {
   items: () => CanvasItem[]
-  moveEntitiesBy(entityIds: string[], deltaX: number, deltaY: number): void
+  // gestureId collapses the many commands one drag or resize emits into a
+  // single undo entry.
+  moveEntitiesBy(
+    entityIds: string[],
+    deltaX: number,
+    deltaY: number,
+    gestureId?: string,
+  ): void
   resizeItemBy(
     itemId: string,
     deltaWidth: number,
     deltaHeight: number,
     minWidth: number,
     minHeight: number,
+    gestureId?: string,
   ): void
   arrangeEntities(entityIds: string[], arrange: (rects: Rect[]) => Rect[]): void
+  undo(): void
+  redo(): void
+  canUndo(): boolean
+  canRedo(): boolean
 }
 
 export interface CanvasStoreContext {
@@ -49,6 +63,10 @@ export function applyMoveEntitiesBy(
   deltaX: number,
   deltaY: number,
 ): CanvasItem[] {
+  if (deltaX === 0 && deltaY === 0) {
+    return items
+  }
+
   const movedEntityIds = new Set<string>()
   for (const entityId of entityIds) {
     for (const id of collectEntityAndDescendantIds(
@@ -197,37 +215,122 @@ export function applyArrangeEntities(
   return expandParentsToFit(updated, context.parentEntityIdByEntityId)
 }
 
+// Command factories. The reducers above stay pure; these wrap them with the
+// label and coalescing key the history stack needs.
+
+export function moveEntitiesCommand(
+  context: CanvasStoreContext,
+  entityIds: string[],
+  deltaX: number,
+  deltaY: number,
+  gestureId?: string,
+): Command<CanvasItem[]> {
+  return {
+    label: entityIds.length > 1 ? `Move ${entityIds.length} frames` : 'Move frame',
+    coalesceKey: gestureId,
+    apply: (items) =>
+      applyMoveEntitiesBy(items, context, entityIds, deltaX, deltaY),
+  }
+}
+
+export function resizeItemCommand(
+  context: CanvasStoreContext,
+  itemId: string,
+  deltaWidth: number,
+  deltaHeight: number,
+  minWidth: number,
+  minHeight: number,
+  gestureId?: string,
+): Command<CanvasItem[]> {
+  return {
+    label: 'Resize frame',
+    coalesceKey: gestureId,
+    apply: (items) =>
+      applyResizeItemBy(
+        items,
+        context,
+        itemId,
+        deltaWidth,
+        deltaHeight,
+        minWidth,
+        minHeight,
+      ),
+  }
+}
+
+export function arrangeEntitiesCommand(
+  context: CanvasStoreContext,
+  entityIds: string[],
+  arrange: (rects: Rect[]) => Rect[],
+): Command<CanvasItem[]> {
+  return {
+    label: 'Arrange frames',
+    apply: (items) => applyArrangeEntities(items, context, entityIds, arrange),
+  }
+}
+
 export function createCanvasStore(
   initialItems: CanvasItem[],
   entities: ProductionEntity[],
 ): CanvasStore {
   const context = createCanvasStoreContext(entities)
   const [items, setItems] = createSignal<CanvasItem[]>(initialItems)
+  // History depth is not reactive on its own, so a version signal lets the UI
+  // track whether undo/redo are available.
+  const [historyVersion, setHistoryVersion] = createSignal(0)
+  const history = createCommandStack<CanvasItem[]>({
+    read: items,
+    write: (next) => setItems(() => next),
+  })
+
+  function run(command: Command<CanvasItem[]>): void {
+    history.run(command)
+    setHistoryVersion((version) => version + 1)
+  }
 
   return {
     items,
-    moveEntitiesBy: (entityIds, deltaX, deltaY) => {
-      setItems((current) =>
-        applyMoveEntitiesBy(current, context, entityIds, deltaX, deltaY),
-      )
+    moveEntitiesBy: (entityIds, deltaX, deltaY, gestureId) => {
+      run(moveEntitiesCommand(context, entityIds, deltaX, deltaY, gestureId))
     },
-    resizeItemBy: (itemId, deltaWidth, deltaHeight, minWidth, minHeight) => {
-      setItems((current) =>
-        applyResizeItemBy(
-          current,
+    resizeItemBy: (
+      itemId,
+      deltaWidth,
+      deltaHeight,
+      minWidth,
+      minHeight,
+      gestureId,
+    ) => {
+      run(
+        resizeItemCommand(
           context,
           itemId,
           deltaWidth,
           deltaHeight,
           minWidth,
           minHeight,
+          gestureId,
         ),
       )
     },
     arrangeEntities: (entityIds, arrange) => {
-      setItems((current) =>
-        applyArrangeEntities(current, context, entityIds, arrange),
-      )
+      run(arrangeEntitiesCommand(context, entityIds, arrange))
+    },
+    undo: () => {
+      history.undo()
+      setHistoryVersion((version) => version + 1)
+    },
+    redo: () => {
+      history.redo()
+      setHistoryVersion((version) => version + 1)
+    },
+    canUndo: () => {
+      historyVersion()
+      return history.canUndo()
+    },
+    canRedo: () => {
+      historyVersion()
+      return history.canRedo()
     },
   }
 }

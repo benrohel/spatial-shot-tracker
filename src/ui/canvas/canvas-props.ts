@@ -14,7 +14,12 @@ export interface InfiniteCanvasProps {
   onToggleEntitySelection: (entityId: string) => void
   onSetSelection: (entityIds: string[]) => void
   onClearSelection: () => void
-  onMoveEntities: (entityIds: string[], deltaX: number, deltaY: number) => void
+  onMoveEntities: (
+    entityIds: string[],
+    deltaX: number,
+    deltaY: number,
+    gestureId?: string,
+  ) => void
   onArrangeEntities: (
     entityIds: string[],
     arrange: (rects: Rect[]) => Rect[],
@@ -25,5 +30,6 @@ export interface InfiniteCanvasProps {
     deltaHeight: number,
     minWidth: number,
     minHeight: number,
+    gestureId?: string,
   ) => void
 }
