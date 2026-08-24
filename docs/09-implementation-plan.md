@@ -28,21 +28,25 @@ D1 ─────────────────────────�
 `C1`, `C2`, and `D1` are pure modules with no UI dependency — they can be built
 in parallel with Track 0 by anyone, at any time. Everything else is ordered.
 
-## Track 0 — Unblock (do first, in order)
+## Track 0 — Unblock (do first, in order) — **done**
 
-**0.1 — Green the build and commit Phase 1** · S
+Landed on `canvas-foundation`: b12f202, cce72b2, ba070c9, b06e88b.
+
+**0.1 — Green the build and commit Phase 1** · S · done
 - `src/ui/InfiniteCanvas.tsx`: delete unused `capturePointer` (line 139).
 - Commit the ~4,900 untracked lines on a branch.
 - Done when: `bun run typecheck` exits 0, working tree clean.
 
-**0.2 — Split `InfiniteCanvas.tsx`** · M · *no behaviour change*
+**0.2 — Split `InfiniteCanvas.tsx`** · M · *no behaviour change* · done
 - 1,129 lines becomes: `ui/canvas/InfiniteCanvas.tsx` (viewport + gestures),
   `ui/canvas/ProductionFrameCard.tsx`, `FrameMediaPane.tsx`, `FrameNotesPane.tsx`,
   `SelectionMarquee.tsx`, and `canvas/canvas-lod.ts` (`zoomThresholdFor`,
   `frameDepthFor`, `frameZIndexFor`, `childFrameTypeFor`, `minimumSizeFor`).
 - Done when: 45 tests still pass, canvas behaves identically, no file over 400 lines.
+- Landed at 308 lines for the component; `canvas-gestures.ts` is 494 and stays
+  that way until B2 rewrites the drag path.
 
-**0.3 — `CanvasItem` becomes a discriminated union** · M
+**0.3 — `CanvasItem` becomes a discriminated union** · M · done
 - `canvas/canvas-types.ts`: `production-frame | note | image | arrow | group | comment`,
   each with its own payload; shared `Rect` fields stay flat so `canvas-geometry`
   is untouched.
@@ -52,7 +56,7 @@ in parallel with Track 0 by anyone, at any time. Everything else is ordered.
 - Done when: a hand-written note item round-trips through the store untouched.
 - Blocks: A3, D1.
 
-**0.4 — Command stack** · M
+**0.4 — Command stack** · M · done
 - New `src/commands/`: `Command { label, apply(), invert() }`, a stack with
   coalescing, `⌘Z` / `⇧⌘Z` wiring in `App.tsx`.
 - Convert `moveEntitiesBy`, `resizeItemBy`, `arrangeEntities` into commands.
@@ -155,6 +159,7 @@ Phases 7–9 in `docs/03-mvp-roadmap.md` — persistence, adapters, Yjs — are
 sequenced there and do not need task breakdown until Track C and D land, since
 their shape depends on what those tracks settle on.
 
-## Next three steps
+## Next step
 
-0.1, 0.2, 0.3 — in that order, this week. Nothing else starts until 0.4 exists.
+Track 0 is done, so A1 (tool state machine + toolbar) is unblocked. C1, C2 and
+D1 remain available to run in parallel.
