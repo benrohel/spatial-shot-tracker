@@ -9,7 +9,7 @@ import {
   mockProductionEntities,
 } from './data/mockProduction'
 import type { EntityType, ProductionEntity } from './domain/entities'
-import { InfiniteCanvas } from './ui/InfiniteCanvas'
+import { InfiniteCanvas } from './ui/canvas/InfiniteCanvas'
 
 function App() {
   // Selection order matters: the last id is the "primary" entity shown in

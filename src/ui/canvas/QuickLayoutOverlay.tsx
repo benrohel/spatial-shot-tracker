@@ -1,5 +1,5 @@
 import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount } from 'solid-js'
-import type { AlignMode, Rect } from '../canvas/canvas-geometry'
+import type { AlignMode, Rect } from '../../canvas/canvas-geometry'
 
 export interface OverlayViewport {
   x: number
