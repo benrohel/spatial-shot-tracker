@@ -1,0 +1,247 @@
+import type { EntityNote } from '../domain/notes'
+
+export const mockEntityNotes: EntityNote[] = [
+  // Project
+  {
+    id: 'note-project-aurora-1',
+    entityId: 'project-aurora',
+    author: 'Sup. Rivera',
+    body: 'Dailies move to 9:30am starting next week.',
+    createdAt: '2026-05-12T09:00:00Z',
+  },
+  {
+    id: 'note-project-aurora-2',
+    entityId: 'project-aurora',
+    author: 'Lee',
+    body: 'Color pipeline updated to ACES 2.0, re-render anything pre 05/10.',
+    createdAt: '2026-05-20T15:30:00Z',
+  },
+  {
+    id: 'note-project-aurora-3',
+    entityId: 'project-aurora',
+    author: 'Sup. Rivera',
+    body: 'SEQ 020 is the priority for the June milestone.',
+    createdAt: '2026-06-02T10:15:00Z',
+  },
+
+  // Sequences
+  {
+    id: 'note-seq-010-1',
+    entityId: 'seq-010',
+    author: 'Sup. Rivera',
+    body: 'Arrival sequence pacing feels slow in the middle third.',
+    createdAt: '2026-05-16T13:40:00Z',
+  },
+  {
+    id: 'note-seq-010-2',
+    entityId: 'seq-010',
+    author: 'Maya',
+    body: 'Updated dock set dressing pushed to all layout scenes.',
+    createdAt: '2026-05-22T11:05:00Z',
+  },
+  {
+    id: 'note-seq-020-1',
+    entityId: 'seq-020',
+    author: 'Sup. Rivera',
+    body: 'Launch corridor lighting needs a unified key direction.',
+    createdAt: '2026-05-25T09:50:00Z',
+  },
+  {
+    id: 'note-seq-020-2',
+    entityId: 'seq-020',
+    author: 'Ari',
+    body: 'New HDRI set published for the corridor, please relink.',
+    createdAt: '2026-05-28T16:20:00Z',
+  },
+  {
+    id: 'note-seq-020-3',
+    entityId: 'seq-020',
+    author: 'Lee',
+    body: 'Client wants a temp comp pass for the whole sequence by Friday.',
+    createdAt: '2026-06-03T14:00:00Z',
+  },
+
+  // Shots
+  {
+    id: 'note-shot-010-0010-1',
+    entityId: 'shot-010-0010',
+    author: 'Sup. Rivera',
+    body: 'Approved. Great silhouette on the docking arm.',
+    createdAt: '2026-05-19T10:30:00Z',
+  },
+  {
+    id: 'note-shot-010-0010-2',
+    entityId: 'shot-010-0010',
+    author: 'Noah',
+    body: 'Final anim published, handing off to lighting.',
+    createdAt: '2026-05-19T17:45:00Z',
+  },
+  {
+    id: 'note-shot-010-0020-1',
+    entityId: 'shot-010-0020',
+    author: 'Maya',
+    body: 'Extended the frame range to 1120 per editorial.',
+    createdAt: '2026-05-21T12:10:00Z',
+  },
+  {
+    id: 'note-shot-010-0020-2',
+    entityId: 'shot-010-0020',
+    author: 'Sup. Rivera',
+    body: 'Camera drift after frame 1042, please fix.',
+    createdAt: '2026-05-23T09:15:00Z',
+  },
+  {
+    id: 'note-shot-010-0030-1',
+    entityId: 'shot-010-0030',
+    author: 'Sam',
+    body: 'Blocked on the destruction cache from assets.',
+    createdAt: '2026-05-26T08:40:00Z',
+  },
+  {
+    id: 'note-shot-010-0030-2',
+    entityId: 'shot-010-0030',
+    author: 'Sup. Rivera',
+    body: 'Escalated the cache dependency to the asset team.',
+    createdAt: '2026-05-27T10:00:00Z',
+  },
+  {
+    id: 'note-shot-020-0010-1',
+    entityId: 'shot-020-0010',
+    author: 'Lee',
+    body: 'Comp v004 in review, addressed the edge halo notes.',
+    createdAt: '2026-05-27T15:25:00Z',
+  },
+  {
+    id: 'note-shot-020-0010-2',
+    entityId: 'shot-020-0010',
+    author: 'Sup. Rivera',
+    body: 'Flare intensity still too hot at frame 1051.',
+    createdAt: '2026-05-29T11:30:00Z',
+  },
+
+  // Tasks
+  {
+    id: 'note-task-010-0010-layout-1',
+    entityId: 'task-010-0010-layout',
+    author: 'Sup. Rivera',
+    body: 'Layout locked, no further camera changes.',
+    createdAt: '2026-05-15T16:00:00Z',
+  },
+  {
+    id: 'note-task-010-0010-anim-1',
+    entityId: 'task-010-0010-anim',
+    author: 'Noah',
+    body: 'Polished the hand contact on the railing.',
+    createdAt: '2026-05-17T14:20:00Z',
+  },
+  {
+    id: 'note-task-010-0010-anim-2',
+    entityId: 'task-010-0010-anim',
+    author: 'Sup. Rivera',
+    body: 'v006 approved, nice work on the weight shift.',
+    createdAt: '2026-05-18T11:10:00Z',
+  },
+  {
+    id: 'note-task-010-0020-layout-1',
+    entityId: 'task-010-0020-layout',
+    author: 'Maya',
+    body: 'Trying a longer lens for the reveal, v002 incoming.',
+    createdAt: '2026-05-20T13:55:00Z',
+  },
+  {
+    id: 'note-task-010-0020-lighting-1',
+    entityId: 'task-010-0020-lighting',
+    author: 'Ari',
+    body: 'First lighting pass up, interiors still too flat.',
+    createdAt: '2026-05-24T10:35:00Z',
+  },
+  {
+    id: 'note-task-010-0020-lighting-2',
+    entityId: 'task-010-0020-lighting',
+    author: 'Sup. Rivera',
+    body: 'Push the rim light on the hero, kill the bounce in the corner.',
+    createdAt: '2026-05-25T09:05:00Z',
+  },
+  {
+    id: 'note-task-010-0030-fx-1',
+    entityId: 'task-010-0030-fx',
+    author: 'Sam',
+    body: 'Sim resolution doubled, retiming the debris layer.',
+    createdAt: '2026-05-26T12:50:00Z',
+  },
+  {
+    id: 'note-task-020-0010-comp-1',
+    entityId: 'task-020-0010-comp',
+    author: 'Lee',
+    body: 'Regrained the plate after the despill fix.',
+    createdAt: '2026-05-27T09:45:00Z',
+  },
+  {
+    id: 'note-task-020-0010-comp-2',
+    entityId: 'task-020-0010-comp',
+    author: 'Sup. Rivera',
+    body: 'Check the matte edge on the left wing, frames 1060-1072.',
+    createdAt: '2026-05-28T10:25:00Z',
+  },
+
+  // Versions
+  {
+    id: 'note-version-010-0010-layout-v003-1',
+    entityId: 'version-010-0010-layout-v003',
+    author: 'Sup. Rivera',
+    body: 'Approved as final layout.',
+    createdAt: '2026-05-15T17:30:00Z',
+  },
+  {
+    id: 'note-version-010-0010-anim-v006-1',
+    entityId: 'version-010-0010-anim-v006',
+    author: 'Sup. Rivera',
+    body: 'Approved, sending downstream.',
+    createdAt: '2026-05-18T15:00:00Z',
+  },
+  {
+    id: 'note-version-010-0010-anim-v006-2',
+    entityId: 'version-010-0010-anim-v006',
+    author: 'Noah',
+    body: 'Includes the foot slide fix from v005 notes.',
+    createdAt: '2026-05-18T12:40:00Z',
+  },
+  {
+    id: 'note-version-010-0020-layout-v002-1',
+    entityId: 'version-010-0020-layout-v002',
+    author: 'Maya',
+    body: 'WIP, camera path still rough after frame 1080.',
+    createdAt: '2026-05-21T17:00:00Z',
+  },
+  {
+    id: 'note-version-010-0020-lighting-v001-1',
+    entityId: 'version-010-0020-lighting-v001',
+    author: 'Sup. Rivera',
+    body: 'Good start, see task notes for direction tweaks.',
+    createdAt: '2026-05-25T09:10:00Z',
+  },
+  {
+    id: 'note-version-010-0030-fx-v001-1',
+    entityId: 'version-010-0030-fx-v001',
+    author: 'Sam',
+    body: 'Submitted for reference only, cache is stand-in.',
+    createdAt: '2026-05-26T18:30:00Z',
+  },
+  {
+    id: 'note-version-020-0010-comp-v004-1',
+    entityId: 'version-020-0010-comp-v004',
+    author: 'Lee',
+    body: 'Halo fixed, grain matched to plate scans.',
+    createdAt: '2026-05-27T12:15:00Z',
+  },
+  {
+    id: 'note-version-020-0010-comp-v004-2',
+    entityId: 'version-020-0010-comp-v004',
+    author: 'Sup. Rivera',
+    body: 'Flare note stands, otherwise close to final.',
+    createdAt: '2026-05-29T11:35:00Z',
+  },
+
+  // Intentionally no notes for: shot-020-0020, task-020-0020-layout,
+  // version-020-0020-layout-v001 (not-started branch).
+]
