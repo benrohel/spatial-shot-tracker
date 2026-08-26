@@ -1,4 +1,4 @@
-import { createMemo, createSignal, onCleanup } from 'solid-js'
+import { For, Show, createMemo, createSignal, onCleanup } from 'solid-js'
 import './App.css'
 
 import { mockCanvasItems } from './data/mockCanvasLayout'
@@ -6,17 +6,17 @@ import { mockMediaItems } from './data/mockMedia'
 import { mockEntityNotes } from './data/mockNotes'
 import { mockProductionEntities } from './data/mockProduction'
 import type { EntityType, ProductionEntity } from './domain/entities'
-import { childEntityTypeFor } from './domain/entities'
+import { createViewStore } from './workspace/view-store'
 import { createWorkspaceStore } from './workspace/workspace-store'
 import { InfiniteCanvas } from './ui/canvas/InfiniteCanvas'
 
 function App() {
   // Selection order matters: the last id is the "primary" entity shown in
-  // the Inspector and highlighted in the tree.
-  const [selectedEntityIds, setSelectedEntityIds] = createSignal<string[]>([
-    'project-aurora',
-  ])
+  // the Inspector and highlighted in the sidebar.
+  const [selectedEntityIds, setSelectedEntityIds] = createSignal<string[]>([])
   const workspace = createWorkspaceStore(mockProductionEntities, mockCanvasItems)
+  // Where the canvas is standing. View state, never history.
+  const view = createViewStore()
   const [isSidebarCollapsed, setIsSidebarCollapsed] = createSignal(false)
   const [isInspectorCollapsed, setIsInspectorCollapsed] = createSignal(false)
   const entityLookup = createMemo(() => {
@@ -47,6 +47,16 @@ function App() {
     setSelectedEntityIds([])
   }
 
+  function enterPage(sequenceId: string): void {
+    view.enterPage(sequenceId)
+    clearSelection()
+  }
+
+  function exitToOverview(): void {
+    view.exitToOverview()
+    clearSelection()
+  }
+
   // Typing in a field must never reach the canvas shortcuts.
   function isEditingText(target: EventTarget | null): boolean {
     if (!(target instanceof HTMLElement)) {
@@ -60,9 +70,8 @@ function App() {
     )
   }
 
-  // Grid-picker (and any future popover) consumes Escape via preventDefault
-  // before it reaches this fallback, so closing a popover never also clears
-  // the selection.
+  // Popovers consume Escape via preventDefault before it reaches this
+  // fallback, so closing one never also clears the selection.
   function handleWindowKeyDown(event: KeyboardEvent): void {
     if (event.key === 'Escape' && !event.defaultPrevented) {
       clearSelection()
@@ -91,6 +100,7 @@ function App() {
 
   window.addEventListener('keydown', handleWindowKeyDown)
   onCleanup(() => window.removeEventListener('keydown', handleWindowKeyDown))
+
   const countByType = createMemo(() => {
     const counts = new Map<EntityType, number>()
     for (const entity of workspace.entities()) {
@@ -103,8 +113,22 @@ function App() {
     return countByType().get(type) ?? 0
   }
 
-  const rootProjects = createMemo(() =>
-    workspace.entities().filter((entity) => entity.type === 'project'),
+  const sequences = createMemo(() =>
+    workspace.entities().filter((entity) => entity.type === 'sequence'),
+  )
+
+  const shotCountBySequenceId = createMemo(() => {
+    const counts = new Map<string, number>()
+    for (const entity of workspace.entities()) {
+      if (entity.type === 'shot' && entity.parentId !== null) {
+        counts.set(entity.parentId, (counts.get(entity.parentId) ?? 0) + 1)
+      }
+    }
+    return counts
+  })
+
+  const projectEntity = createMemo(() =>
+    workspace.entities().find((entity) => entity.type === 'project'),
   )
 
   return (
@@ -118,22 +142,14 @@ function App() {
       <aside
         class="sidebar"
         classList={{ 'sidebar--collapsed': isSidebarCollapsed() }}
-        aria-label="Production tree"
+        aria-label="Pages"
       >
         <button
           type="button"
           class="panel-toggle panel-toggle--sidebar"
           aria-expanded={!isSidebarCollapsed()}
-          aria-label={
-            isSidebarCollapsed()
-              ? 'Expand production tree'
-              : 'Collapse production tree'
-          }
-          title={
-            isSidebarCollapsed()
-              ? 'Expand production tree'
-              : 'Collapse production tree'
-          }
+          aria-label={isSidebarCollapsed() ? 'Expand pages' : 'Collapse pages'}
+          title={isSidebarCollapsed() ? 'Expand pages' : 'Collapse pages'}
           onClick={() => setIsSidebarCollapsed((isCollapsed) => !isCollapsed)}
         >
           {isSidebarCollapsed() ? '>' : '<'}
@@ -143,14 +159,10 @@ function App() {
           <>
             <div class="sidebar__header">
               <p class="eyebrow">Spatial Shot Tracker</p>
-              <h1>Project Aurora</h1>
+              <h1>{projectEntity()?.name ?? 'Untitled project'}</h1>
             </div>
 
             <dl class="stats">
-              <div>
-                <dt>Projects</dt>
-                <dd>{countOf('project')}</dd>
-              </div>
               <div>
                 <dt>Sequences</dt>
                 <dd>{countOf('sequence')}</dd>
@@ -169,17 +181,44 @@ function App() {
               </div>
             </dl>
 
-            <section class="tree">
-              <h2>Hierarchy</h2>
-              <ul>
-                {rootProjects().map((project) => (
-                  <ProductionTreeNode
-                    entity={project}
-                    entities={workspace.entities()}
-                    selectedEntityId={primarySelectedEntityId()}
-                    onSelect={selectEntity}
-                  />
-                ))}
+            <section class="pages" aria-label="Pages">
+              <h2>Pages</h2>
+              <ul class="pages__list">
+                <li>
+                  <button
+                    type="button"
+                    class="page-item page-item--overview"
+                    classList={{
+                      'page-item--active': view.activePageId() === null,
+                    }}
+                    onClick={() => exitToOverview()}
+                  >
+                    <span class="page-item__name">Overview</span>
+                    <span class="page-item__count">
+                      {countOf('sequence')} seq
+                    </span>
+                  </button>
+                </li>
+                <For each={sequences()}>
+                  {(sequence) => (
+                    <li>
+                      <button
+                        type="button"
+                        class="page-item"
+                        classList={{
+                          'page-item--active':
+                            view.activePageId() === sequence.id,
+                        }}
+                        onClick={() => enterPage(sequence.id)}
+                      >
+                        <span class="page-item__name">{sequence.name}</span>
+                        <span class="page-item__count">
+                          {shotCountBySequenceId().get(sequence.id) ?? 0} shots
+                        </span>
+                      </button>
+                    </li>
+                  )}
+                </For>
               </ul>
             </section>
           </>
@@ -192,6 +231,9 @@ function App() {
         mediaItems={mockMediaItems}
         entityNotes={mockEntityNotes}
         selectedEntityIds={selectedEntityIds()}
+        activePageId={view.activePageId()}
+        onEnterPage={enterPage}
+        onExitToOverview={exitToOverview}
         onSelectEntity={selectEntity}
         onToggleEntitySelection={toggleEntitySelection}
         onSetSelection={(entityIds) => setSelectedEntityIds(entityIds)}
@@ -208,49 +250,21 @@ function App() {
         onRenameEntity={(entityId, name) => {
           workspace.renameEntity(entityId, name)
         }}
-        onResizeCanvasItem={(
-          itemId,
-          deltaWidth,
-          deltaHeight,
-          minWidth,
-          minHeight,
-          gestureId,
-        ) => {
-          workspace.resizeItemBy(
-            itemId,
-            deltaWidth,
-            deltaHeight,
-            minWidth,
-            minHeight,
-            gestureId,
-          )
-        }}
       />
 
       <InspectorPanel
         entity={selectedEntity()}
         parent={getParentEntity(selectedEntity(), entityLookup())}
+        sequences={sequences()}
         isCollapsed={isInspectorCollapsed()}
         onToggleCollapsed={() =>
           setIsInspectorCollapsed((isCollapsed) => !isCollapsed)
         }
+        onMoveToSequence={(entityId, sequenceId) => {
+          workspace.reparentEntity(entityId, sequenceId)
+        }}
       />
     </main>
-  )
-}
-
-function childrenFor(
-  entity: ProductionEntity,
-  entities: ProductionEntity[],
-): ProductionEntity[] {
-  const childType = childEntityTypeFor(entity.type)
-
-  if (childType === null) {
-    return []
-  }
-
-  return entities.filter(
-    (child) => child.parentId === entity.id && child.type === childType,
   )
 }
 
@@ -265,51 +279,13 @@ function getParentEntity(
   return entities.get(entity.parentId) ?? null
 }
 
-function ProductionTreeNode(props: {
-  entity: ProductionEntity
-  entities: ProductionEntity[]
-  selectedEntityId: string | null
-  onSelect: (entityId: string) => void
-}) {
-  const children = () => childrenFor(props.entity, props.entities)
-
-  return (
-    <li>
-      <button
-        type="button"
-        class="tree-item"
-        classList={{
-          'tree-item--selected': props.entity.id === props.selectedEntityId,
-        }}
-        onClick={() => props.onSelect(props.entity.id)}
-      >
-        <span class={`tree-item__type tree-item__type--${props.entity.type}`}>
-          {props.entity.type}
-        </span>
-        <span>{props.entity.name}</span>
-      </button>
-
-      {children().length > 0 && (
-        <ul>
-          {children().map((child) => (
-            <ProductionTreeNode
-              entity={child}
-              entities={props.entities}
-              selectedEntityId={props.selectedEntityId}
-              onSelect={props.onSelect}
-            />
-          ))}
-        </ul>
-      )}
-    </li>
-  )
-}
-
 function InspectorPanel(props: {
   entity: ProductionEntity | null
   parent: ProductionEntity | null
+  sequences: ProductionEntity[]
   isCollapsed: boolean
   onToggleCollapsed: () => void
+  onMoveToSequence: (entityId: string, sequenceId: string) => void
 }) {
   const metadataEntries = () => Object.entries(props.entity?.metadata ?? {})
 
@@ -348,6 +324,12 @@ function InspectorPanel(props: {
                   <dt>Status</dt>
                   <dd>{props.entity.status}</dd>
                 </div>
+                <Show when={props.entity.assignee}>
+                  <div>
+                    <dt>Assignee</dt>
+                    <dd>{props.entity.assignee}</dd>
+                  </div>
+                </Show>
                 <div>
                   <dt>Parent</dt>
                   <dd>{props.parent?.name ?? 'None'}</dd>
@@ -357,6 +339,32 @@ function InspectorPanel(props: {
                   <dd>{props.entity.id}</dd>
                 </div>
               </dl>
+
+              <Show when={props.entity.type === 'shot'}>
+                <section class="inspector-section">
+                  <h3>Move to sequence</h3>
+                  {/* Reparenting is never an accident: an explicit act here,
+                      one command, one undo entry. */}
+                  <select
+                    class="inspector-move"
+                    aria-label="Move to sequence"
+                    value={props.entity.parentId ?? ''}
+                    onChange={(event) => {
+                      const entity = props.entity
+                      const sequenceId = event.currentTarget.value
+                      if (entity !== null && sequenceId !== entity.parentId) {
+                        props.onMoveToSequence(entity.id, sequenceId)
+                      }
+                    }}
+                  >
+                    <For each={props.sequences}>
+                      {(sequence) => (
+                        <option value={sequence.id}>{sequence.name}</option>
+                      )}
+                    </For>
+                  </select>
+                </section>
+              </Show>
 
               {props.entity.description !== undefined && (
                 <section class="inspector-section">

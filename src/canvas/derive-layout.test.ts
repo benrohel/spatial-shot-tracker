@@ -2,9 +2,14 @@ import { describe, expect, it } from 'bun:test'
 
 import { mockProductionEntities } from '../data/mockProduction'
 import type { ProductionEntity } from '../domain/entities'
-import { frameChildInsets } from './canvas-geometry'
-import type { CanvasItem } from './canvas-types'
-import { baseFrameSizes, deriveNestedCanvasLayout } from './derive-layout'
+import type { CanvasItem } from '../canvas/canvas-types'
+import {
+  deriveInitialCanvasItems,
+  deriveSequencePageLayout,
+  pageMemberEntities,
+  sequenceCoverSize,
+  shotCardSize,
+} from './derive-layout'
 
 const entities: ProductionEntity[] = [
   {
@@ -15,18 +20,18 @@ const entities: ProductionEntity[] = [
     status: 'in-progress',
   },
   {
-    id: 'project-2',
-    type: 'project',
-    name: 'Side Project',
-    parentId: null,
-    status: 'not-started',
-  },
-  {
     id: 'seq-1',
     type: 'sequence',
     name: 'SEQ 1',
     parentId: 'project-1',
     status: 'in-progress',
+  },
+  {
+    id: 'seq-2',
+    type: 'sequence',
+    name: 'SEQ 2',
+    parentId: 'project-1',
+    status: 'not-started',
   },
   {
     id: 'shot-1',
@@ -41,13 +46,6 @@ const entities: ProductionEntity[] = [
     name: 'Shot 2',
     parentId: 'seq-1',
     status: 'review',
-  },
-  {
-    id: 'shot-3',
-    type: 'shot',
-    name: 'Shot 3',
-    parentId: 'seq-1',
-    status: 'blocked',
   },
   {
     id: 'task-1',
@@ -65,81 +63,102 @@ const entities: ProductionEntity[] = [
   },
 ]
 
-function expectContainment(
-  items: CanvasItem[],
-  source: ProductionEntity[],
-): void {
-  const frameByEntityId = new Map<string, CanvasItem>()
-  for (const item of items) {
-    if (item.entityId !== undefined) {
-      frameByEntityId.set(item.entityId, item)
-    }
-  }
-
-  for (const entity of source) {
-    if (entity.parentId === null) {
-      continue
-    }
-    const child = frameByEntityId.get(entity.id)
-    const parent = frameByEntityId.get(entity.parentId)
-    if (child === undefined || parent === undefined) {
-      continue
-    }
-    expect(child.x).toBeGreaterThanOrEqual(parent.x + frameChildInsets.left)
-    expect(child.y).toBeGreaterThanOrEqual(parent.y + frameChildInsets.top)
-    expect(child.x + child.width).toBeLessThanOrEqual(
-      parent.x + parent.width - frameChildInsets.right,
-    )
-    expect(child.y + child.height).toBeLessThanOrEqual(
-      parent.y + parent.height - frameChildInsets.bottom,
-    )
-  }
+function overlaps(a: CanvasItem, b: CanvasItem): boolean {
+  return (
+    a.x < b.x + b.width &&
+    b.x < a.x + a.width &&
+    a.y < b.y + b.height &&
+    b.y < a.y + a.height
+  )
 }
 
-describe('deriveNestedCanvasLayout', () => {
-  it('creates exactly one frame per production entity', () => {
-    const items = deriveNestedCanvasLayout(entities)
-    expect(items).toHaveLength(entities.length)
-    const entityIds = items.map((item) => item.entityId)
-    expect(new Set(entityIds).size).toBe(entities.length)
+describe('pageMemberEntities', () => {
+  it('puts sequences on the overview', () => {
+    const members = pageMemberEntities(null, entities)
+    expect(members.map((entity) => entity.id)).toEqual(['seq-1', 'seq-2'])
   })
 
-  it('follows the canvas-<entityId> id convention', () => {
-    const items = deriveNestedCanvasLayout(entities)
+  it('puts a sequence’s shots on its page', () => {
+    const members = pageMemberEntities('seq-1', entities)
+    expect(members.map((entity) => entity.id)).toEqual(['shot-1', 'shot-2'])
+  })
+
+  it('never includes tasks or versions', () => {
+    for (const pageId of [null, 'seq-1', 'shot-1', 'task-1']) {
+      const members = pageMemberEntities(pageId, entities)
+      expect(
+        members.every(
+          (entity) => entity.type === 'shot' || entity.type === 'sequence',
+        ),
+      ).toBe(true)
+    }
+  })
+})
+
+describe('deriveSequencePageLayout', () => {
+  it('creates one card per member with the canvas-<entityId> convention', () => {
+    const items = deriveSequencePageLayout('seq-1', entities, [])
+    expect(items).toHaveLength(2)
     for (const item of items) {
       expect(item.type).toBe('production-frame')
       expect(item.id).toBe(`canvas-${item.entityId}`)
     }
   })
 
-  it('satisfies containment with insets for every parent/child pair', () => {
-    expectContainment(deriveNestedCanvasLayout(entities), entities)
+  it('gives cards their fixed footprint by type', () => {
+    const shots = deriveSequencePageLayout('seq-1', entities, [])
+    expect(shots[0].width).toBe(shotCardSize.width)
+    expect(shots[0].height).toBe(shotCardSize.height)
+
+    const covers = deriveSequencePageLayout(null, entities, [])
+    expect(covers[0].width).toBe(sequenceCoverSize.width)
+    expect(covers[0].height).toBe(sequenceCoverSize.height)
   })
 
-  it('satisfies containment for the full mock production', () => {
-    expectContainment(
-      deriveNestedCanvasLayout(mockProductionEntities),
-      mockProductionEntities,
+  it('places fresh cards without overlap', () => {
+    const items = deriveSequencePageLayout('seq-1', entities, [])
+    expect(overlaps(items[0], items[1])).toBe(false)
+  })
+
+  it('keeps a manual position exactly and places only the missing card', () => {
+    const moved = {
+      id: 'canvas-shot-1',
+      type: 'production-frame' as const,
+      entityId: 'shot-1',
+      x: 913,
+      y: -204,
+      width: shotCardSize.width,
+      height: shotCardSize.height,
+    }
+
+    const items = deriveSequencePageLayout('seq-1', entities, [moved])
+    const kept = items.find((item) => item.entityId === 'shot-1')
+    const placed = items.find((item) => item.entityId === 'shot-2')
+
+    expect(kept).toEqual(moved)
+    expect(placed).toBeDefined()
+    if (placed !== undefined) {
+      expect(overlaps(moved, placed)).toBe(false)
+    }
+  })
+})
+
+describe('deriveInitialCanvasItems', () => {
+  it('covers the overview and every sequence page, nothing deeper', () => {
+    const items = deriveInitialCanvasItems(entities)
+    const entityIds = items.map((item) => item.entityId)
+
+    expect(new Set(entityIds)).toEqual(
+      new Set(['seq-1', 'seq-2', 'shot-1', 'shot-2']),
     )
   })
 
-  it('gives leaf frames their base size by type', () => {
-    const items = deriveNestedCanvasLayout(entities)
-    const version = items.find((item) => item.entityId === 'version-1')
-    expect(version?.width).toBe(baseFrameSizes.version.width)
-    expect(version?.height).toBe(baseFrameSizes.version.height)
-    const leafProject = items.find((item) => item.entityId === 'project-2')
-    expect(leafProject?.width).toBe(baseFrameSizes.project.width)
-    expect(leafProject?.height).toBe(baseFrameSizes.project.height)
-  })
+  it('handles the full mock production', () => {
+    const items = deriveInitialCanvasItems(mockProductionEntities)
+    const shotAndSequenceCount = mockProductionEntities.filter(
+      (entity) => entity.type === 'shot' || entity.type === 'sequence',
+    ).length
 
-  it('places root projects side by side without overlap', () => {
-    const items = deriveNestedCanvasLayout(entities)
-    const first = items.find((item) => item.entityId === 'project-1')
-    const second = items.find((item) => item.entityId === 'project-2')
-    if (first === undefined || second === undefined) {
-      throw new Error('missing project frames')
-    }
-    expect(second.x).toBeGreaterThanOrEqual(first.x + first.width)
+    expect(items).toHaveLength(shotAndSequenceCount)
   })
 })

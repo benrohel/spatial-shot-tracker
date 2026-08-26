@@ -1,4 +1,13 @@
-import { For, Show, createMemo, createSignal, onCleanup, onMount } from 'solid-js'
+import {
+  For,
+  Show,
+  createEffect,
+  createMemo,
+  createSignal,
+  on,
+  onCleanup,
+  onMount,
+} from 'solid-js'
 import type { Rect } from '../../canvas/canvas-geometry'
 import {
   alignRects,
@@ -6,24 +15,21 @@ import {
   distributeRects,
   layoutRectsInGrid,
 } from '../../canvas/canvas-geometry'
-import {
-  currentTierLabel,
-  hiddenChildrenHintFor,
-  zoomThresholdFor,
-} from '../../canvas/canvas-lod'
+import { cardDensityFor } from '../../canvas/canvas-lod'
 import { isProductionFrameItem } from '../../canvas/canvas-types'
-import { isProductionFrameType } from '../../domain/entities'
+import type { ProductionEntity, ProductionStatus } from '../../domain/entities'
 import type { MediaItem } from '../../domain/media'
 import { findLatestMediaForEntity } from '../../domain/media'
 import type { EntityNote } from '../../domain/notes'
 import { getNotesForEntity } from '../../domain/notes'
 import { CanvasToolbar } from './CanvasToolbar'
-import { ProductionFrameCard } from './ProductionFrameCard'
 import { QuickLayoutOverlay } from './QuickLayoutOverlay'
 import { SelectionMarquee } from './SelectionMarquee'
+import { SequenceCoverCard } from './SequenceCoverCard'
+import { ShotCard } from './ShotCard'
 import { createCanvasGestures } from './canvas-gestures'
 import type { InfiniteCanvasProps } from './canvas-props'
-import type { ProductionFrame } from './frame-types'
+import type { ProductionFrame, SequenceSummary } from './frame-types'
 
 export function InfiniteCanvas(props: InfiniteCanvasProps) {
   let viewportElement: HTMLDivElement | undefined
@@ -31,7 +37,7 @@ export function InfiniteCanvas(props: InfiniteCanvasProps) {
     width: 0,
     height: 0,
   })
-  // Which frame is showing its name field. Purely presentational: the rename
+  // Which card is showing its name field. Purely presentational: the rename
   // itself is a command, run on commit.
   const [renamingEntityId, setRenamingEntityId] = createSignal<string | null>(
     null,
@@ -47,7 +53,6 @@ export function InfiniteCanvas(props: InfiniteCanvasProps) {
   const {
     activeTool,
     frameDragState,
-    frameResizeState,
     marqueeRect,
     panState,
     toolState,
@@ -73,12 +78,38 @@ export function InfiniteCanvas(props: InfiniteCanvasProps) {
     onCleanup(() => observer.disconnect())
   })
 
+  // Entering or leaving a page resets the framing, so every page opens the
+  // same way and you never land on some far-flung corner of the last one.
+  createEffect(
+    on(
+      () => props.activePageId,
+      () => gestures.resetViewport(),
+      { defer: true },
+    ),
+  )
+
   const selectedEntityIdSet = createMemo(() => {
     return new Set(props.selectedEntityIds)
   })
 
   const entityLookup = createMemo(() => {
     return new Map(props.productionEntities.map((entity) => [entity.id, entity]))
+  })
+
+  const childrenByParentId = createMemo(() => {
+    const children = new Map<string, ProductionEntity[]>()
+
+    for (const entity of props.productionEntities) {
+      if (entity.parentId === null) continue
+      const siblings = children.get(entity.parentId)
+      if (siblings) {
+        siblings.push(entity)
+      } else {
+        children.set(entity.parentId, [entity])
+      }
+    }
+
+    return children
   })
 
   const notesByEntityId = createMemo(() => {
@@ -108,22 +139,39 @@ export function InfiniteCanvas(props: InfiniteCanvasProps) {
     return mediaLookup
   })
 
-  const childCountByParentId = createMemo(() => {
-    const counts = new Map<string, number>()
+  function summarize(sequence: ProductionEntity): SequenceSummary {
+    const children = childrenByParentId()
+    const shots = children.get(sequence.id) ?? []
+    const statusCounts: Partial<Record<ProductionStatus, number>> = {}
+    let taskCount = 0
+    let versionCount = 0
 
-    for (const entity of props.productionEntities) {
-      if (entity.parentId === null) continue
-      counts.set(entity.parentId, (counts.get(entity.parentId) ?? 0) + 1)
+    for (const shot of shots) {
+      const tasks = children.get(shot.id) ?? []
+      taskCount += tasks.length
+      for (const task of tasks) {
+        statusCounts[task.status] = (statusCounts[task.status] ?? 0) + 1
+        versionCount += (children.get(task.id) ?? []).length
+      }
     }
 
-    return counts
-  })
+    return {
+      shotCount: shots.length,
+      taskCount,
+      versionCount,
+      statusCounts,
+    }
+  }
 
+  // The page filter: shots of the active sequence, or sequence covers on the
+  // overview. This is the whole of the containment story now — a card that is
+  // not on this page simply does not exist here.
   const productionFrames = createMemo<ProductionFrame[]>(() => {
     const entities = entityLookup()
-    const childCounts = childCountByParentId()
+    const children = childrenByParentId()
     const notesLookup = notesByEntityId()
     const mediaLookup = latestMediaByEntityId()
+    const activePageId = props.activePageId
 
     return props.canvasItems.flatMap((item) => {
       if (!isProductionFrameItem(item)) {
@@ -132,17 +180,32 @@ export function InfiniteCanvas(props: InfiniteCanvasProps) {
 
       const entity = entities.get(item.entityId)
 
-      if (entity === undefined || !isProductionFrameType(entity.type)) {
+      if (entity === undefined) {
         return []
       }
+
+      const onThisPage =
+        activePageId === null
+          ? entity.type === 'sequence'
+          : entity.type === 'shot' && entity.parentId === activePageId
+
+      if (!onThisPage) {
+        return []
+      }
+
+      const tasks = entity.type === 'shot' ? (children.get(entity.id) ?? []) : []
+      const versions = tasks.flatMap((task) => children.get(task.id) ?? [])
 
       return [
         {
           item,
           entity,
-          childCount: childCounts.get(entity.id) ?? 0,
+          childCount: (children.get(entity.id) ?? []).length,
           latestMedia: mediaLookup.get(entity.id) ?? null,
           notes: notesLookup.get(entity.id) ?? [],
+          tasks,
+          versions,
+          summary: entity.type === 'sequence' ? summarize(entity) : null,
         },
       ]
     })
@@ -152,20 +215,10 @@ export function InfiniteCanvas(props: InfiniteCanvasProps) {
     return new Map(productionFrames().map((frame) => [frame.item.id, frame]))
   })
 
-  // Stable string ids keep <For> from recreating frame DOM (and killing
-  // video playback or pointer capture) on every drag/resize tick.
+  // Stable string ids keep <For> from recreating card DOM (and killing
+  // pointer capture) on every drag tick.
   const visibleFrameItemIds = createMemo(() => {
-    const currentScale = viewport().scale
-    const selectedIds = selectedEntityIdSet()
-
-    return productionFrames()
-      .filter((frame) => {
-        return (
-          selectedIds.has(frame.entity.id) ||
-          currentScale >= zoomThresholdFor(frame.entity.type)
-        )
-      })
-      .map((frame) => frame.item.id)
+    return productionFrames().map((frame) => frame.item.id)
   })
 
   const selectedFrames = createMemo<ProductionFrame[]>(() => {
@@ -183,18 +236,21 @@ export function InfiniteCanvas(props: InfiniteCanvasProps) {
     return boundingBox(selectedFrames().map((frame) => frame.item))
   })
 
-  const selectionAreSiblings = createMemo(() => {
-    const frames = selectedFrames()
-    if (frames.length < 2) {
-      return false
-    }
-
-    const parentId = frames[0].entity.parentId
-    return frames.every((frame) => frame.entity.parentId === parentId)
-  })
   function arrangeSelection(arrange: (rects: Rect[]) => Rect[]): void {
     props.onArrangeEntities(props.selectedEntityIds, arrange)
   }
+
+  const activeSequence = createMemo<ProductionEntity | null>(() => {
+    const pageId = props.activePageId
+    return pageId === null ? null : (entityLookup().get(pageId) ?? null)
+  })
+
+  const projectEntity = createMemo<ProductionEntity | null>(() => {
+    return (
+      props.productionEntities.find((entity) => entity.type === 'project') ??
+      null
+    )
+  })
 
   return (
     <section class="canvas-panel" aria-label="Spatial canvas">
@@ -206,9 +262,6 @@ export function InfiniteCanvas(props: InfiniteCanvasProps) {
           'canvas-viewport--hand': activeTool() === 'hand',
           'canvas-viewport--placing':
             activeTool() !== 'hand' && activeTool() !== 'select',
-          // The frame tool refuses outright where nothing may be created.
-          'canvas-viewport--blocked':
-            activeTool() === 'frame' && gestures.creationType() === null,
         }}
         onWheel={gestures.handleWheel}
         onPointerDown={gestures.handlePointerDown}
@@ -231,38 +284,63 @@ export function InfiniteCanvas(props: InfiniteCanvasProps) {
             {(itemId) => (
               <Show when={framesByItemId().get(itemId)}>
                 {(frame) => (
-                  <ProductionFrameCard
-                    frame={frame()}
-                    isSelected={selectedEntityIdSet().has(frame().entity.id)}
-                    isDragging={
-                      frameDragState()?.entityIds.includes(
-                        frame().entity.id,
-                      ) === true
+                  <Show
+                    when={frame().entity.type === 'sequence'}
+                    fallback={
+                      <ShotCard
+                        frame={frame()}
+                        density={cardDensityFor(
+                          viewport().scale,
+                          selectedEntityIdSet().has(frame().entity.id),
+                        )}
+                        isSelected={selectedEntityIdSet().has(frame().entity.id)}
+                        isDragging={
+                          frameDragState()?.entityIds.includes(
+                            frame().entity.id,
+                          ) === true
+                        }
+                        isRenaming={renamingEntityId() === frame().entity.id}
+                        onBeginRename={() =>
+                          setRenamingEntityId(frame().entity.id)
+                        }
+                        onCommitRename={(name) => {
+                          props.onRenameEntity(frame().entity.id, name)
+                          setRenamingEntityId(null)
+                        }}
+                        onCancelRename={() => setRenamingEntityId(null)}
+                        onSelect={props.onSelectEntity}
+                        onToggleSelect={props.onToggleEntitySelection}
+                        onPointerDown={gestures.handleFramePointerDown}
+                        onPointerMove={gestures.handleFramePointerMove}
+                        onPointerUp={gestures.handleFramePointerUp}
+                      />
                     }
-                    isResizing={itemId === frameResizeState()?.itemId}
-                    isRenaming={renamingEntityId() === frame().entity.id}
-                    isRefused={
-                      gestures.refusal()?.entityId === frame().entity.id
-                    }
-                    onBeginRename={() =>
-                      setRenamingEntityId(frame().entity.id)
-                    }
-                    onCommitRename={(name) => {
-                      props.onRenameEntity(frame().entity.id, name)
-                      setRenamingEntityId(null)
-                    }}
-                    onCancelRename={() => setRenamingEntityId(null)}
-                    hiddenChildrenHint={hiddenChildrenHintFor(
-                      frame().entity.type,
-                      frame().childCount,
-                      viewport().scale,
-                    )}
-                    onSelect={props.onSelectEntity}
-                    onToggleSelect={props.onToggleEntitySelection}
-                    onPointerDown={gestures.handleFramePointerDown}
-                    onPointerMove={gestures.handleFramePointerMove}
-                    onPointerUp={gestures.handleFramePointerUp}
-                  />
+                  >
+                    <SequenceCoverCard
+                      frame={frame()}
+                      isSelected={selectedEntityIdSet().has(frame().entity.id)}
+                      isDragging={
+                        frameDragState()?.entityIds.includes(
+                          frame().entity.id,
+                        ) === true
+                      }
+                      isRenaming={renamingEntityId() === frame().entity.id}
+                      onOpen={props.onEnterPage}
+                      onBeginRename={() =>
+                        setRenamingEntityId(frame().entity.id)
+                      }
+                      onCommitRename={(name) => {
+                        props.onRenameEntity(frame().entity.id, name)
+                        setRenamingEntityId(null)
+                      }}
+                      onCancelRename={() => setRenamingEntityId(null)}
+                      onSelect={props.onSelectEntity}
+                      onToggleSelect={props.onToggleEntitySelection}
+                      onPointerDown={gestures.handleFramePointerDown}
+                      onPointerMove={gestures.handleFramePointerMove}
+                      onPointerUp={gestures.handleFramePointerUp}
+                    />
+                  </Show>
                 )}
               </Show>
             )}
@@ -291,15 +369,45 @@ export function InfiniteCanvas(props: InfiniteCanvasProps) {
           </Show>
         </div>
 
+        {/* Where you are standing: the breadcrumb is the only hierarchy the
+            canvas shows. */}
+        <div class="canvas-breadcrumb">
+          <Show when={activeSequence()}>
+            <button
+              type="button"
+              class="canvas-breadcrumb__back"
+              title="Back to overview — ["
+              onClick={() => props.onExitToOverview()}
+            >
+              ‹
+            </button>
+          </Show>
+          <span class="canvas-breadcrumb__project">
+            {projectEntity()?.name ?? 'Untitled project'}
+          </span>
+          <Show when={activeSequence()}>
+            {(sequence) => (
+              <>
+                <span class="canvas-breadcrumb__separator">/</span>
+                <span class="canvas-breadcrumb__page">{sequence().name}</span>
+              </>
+            )}
+          </Show>
+          <Show when={activeSequence() === null}>
+            <span class="canvas-breadcrumb__separator">/</span>
+            <span class="canvas-breadcrumb__page">Overview</span>
+          </Show>
+        </div>
+
         <CanvasToolbar
           toolState={toolState()}
           activeTool={activeTool()}
           scale={viewport().scale}
-          tierLabel={currentTierLabel(viewport().scale)}
+          tierLabel={activeSequence() === null ? 'Overview' : 'Sequence'}
           creationType={gestures.creationType()}
           onChooseTool={gestures.chooseTool}
           onZoomBy={zoomBy}
-          onStepTier={(direction) => gestures.stepTier(direction)}
+          onStepTier={(direction) => gestures.stepView(direction)}
         />
 
         <Show when={selectedFrames().length >= 2 && selectionBounds()}>
@@ -309,8 +417,8 @@ export function InfiniteCanvas(props: InfiniteCanvasProps) {
               viewport={viewport()}
               viewportSize={viewportSize()}
               selectedCount={selectedFrames().length}
-              isEnabled={selectionAreSiblings()}
-              disabledHint="Select siblings to arrange"
+              isEnabled={true}
+              disabledHint=""
               onAlign={(mode) => arrangeSelection((rects) => alignRects(rects, mode))}
               onDistribute={(axis) =>
                 arrangeSelection((rects) => distributeRects(rects, axis))

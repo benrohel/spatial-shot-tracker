@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'bun:test'
 
-import { frameChildInsets } from '../canvas/canvas-geometry'
 import type { CanvasItem, NoteItem } from '../canvas/canvas-types'
-import { deriveNestedCanvasLayout } from '../canvas/derive-layout'
+import {
+  deriveInitialCanvasItems,
+  shotCardSize,
+} from '../canvas/derive-layout'
 import type { ProductionEntity } from '../domain/entities'
 import { createEntityId, createWorkspaceStore } from './workspace-store'
 
@@ -20,6 +22,13 @@ const entities: ProductionEntity[] = [
     name: 'SEQ 1',
     parentId: 'project-1',
     status: 'in-progress',
+  },
+  {
+    id: 'seq-2',
+    type: 'sequence',
+    name: 'SEQ 2',
+    parentId: 'project-1',
+    status: 'not-started',
   },
   {
     id: 'shot-1',
@@ -45,7 +54,7 @@ const entities: ProductionEntity[] = [
 ]
 
 function createStore() {
-  return createWorkspaceStore(entities, deriveNestedCanvasLayout(entities))
+  return createWorkspaceStore(entities, deriveInitialCanvasItems(entities))
 }
 
 function itemFor(items: CanvasItem[], entityId: string): CanvasItem {
@@ -57,99 +66,45 @@ function itemFor(items: CanvasItem[], entityId: string): CanvasItem {
 }
 
 describe('workspace store', () => {
-  it('grows the parent (and ancestors) when a child moves past the edge', () => {
-    const store = createStore()
-    store.moveEntitiesBy(['shot-2'], 5000, 3000)
-
-    const items = store.items()
-    const shot = itemFor(items, 'shot-2')
-    const seq = itemFor(items, 'seq-1')
-    const project = itemFor(items, 'project-1')
-
-    expect(seq.x + seq.width).toBeGreaterThanOrEqual(
-      shot.x + shot.width + frameChildInsets.right,
-    )
-    expect(seq.y + seq.height).toBeGreaterThanOrEqual(
-      shot.y + shot.height + frameChildInsets.bottom,
-    )
-    expect(project.x + project.width).toBeGreaterThanOrEqual(
-      seq.x + seq.width + frameChildInsets.right,
-    )
-    expect(project.y + project.height).toBeGreaterThanOrEqual(
-      seq.y + seq.height + frameChildInsets.bottom,
-    )
-  })
-
-  it('translates all descendants when a parent moves', () => {
+  it('translates only the moved cards — no parent grows, no sibling moves', () => {
     const store = createStore()
     const before = store.items()
-    const positionsBefore = new Map(
-      ['seq-1', 'shot-1', 'shot-2', 'task-1'].map((entityId) => {
-        const item = itemFor(before, entityId)
-        return [entityId, { x: item.x, y: item.y }] as const
-      }),
-    )
+    const shot2Before = itemFor(before, 'shot-2')
 
-    store.moveEntitiesBy(['seq-1'], 120, 80)
+    store.moveEntitiesBy(['shot-2'], 5000, 3000)
 
     const after = store.items()
-    for (const [entityId, position] of positionsBefore) {
-      const item = itemFor(after, entityId)
-      expect(item.x).toBe(position.x + 120)
-      expect(item.y).toBe(position.y + 80)
+    const shot2 = itemFor(after, 'shot-2')
+    expect(shot2.x).toBe(shot2Before.x + 5000)
+    expect(shot2.y).toBe(shot2Before.y + 3000)
+
+    for (const entityId of ['shot-1', 'seq-1', 'seq-2']) {
+      expect(itemFor(after, entityId)).toEqual(itemFor(before, entityId))
     }
   })
 
-  it('moves a frame only once when both ancestor and descendant are passed', () => {
+  it('keeps items on other pages untouched by a move', () => {
+    const store = createStore()
+    const seq2Before = itemFor(store.items(), 'seq-2')
+
+    store.moveEntitiesBy(['shot-1', 'shot-2'], 240, -60)
+
+    expect(itemFor(store.items(), 'seq-2')).toEqual(seq2Before)
+  })
+
+  it('refuses to resize a production card — footprints are fixed', () => {
     const store = createStore()
     const before = itemFor(store.items(), 'shot-1')
 
-    store.moveEntitiesBy(['seq-1', 'shot-1'], 50, 0)
+    store.resizeItemBy(before.id, 500, 500, 100, 100)
 
-    const after = itemFor(store.items(), 'shot-1')
-    expect(after.x).toBe(before.x + 50)
+    expect(itemFor(store.items(), 'shot-1')).toEqual(before)
+    expect(store.canUndo()).toBe(false)
   })
 
-  it('clamps a parent resize so children plus insets still fit', () => {
+  it('applies arranged positions back to the cards', () => {
     const store = createStore()
-    const seqBefore = itemFor(store.items(), 'seq-1')
-
-    store.resizeItemBy(seqBefore.id, -100000, -100000, 100, 100)
-
-    const items = store.items()
-    const seq = itemFor(items, 'seq-1')
-    const shot1 = itemFor(items, 'shot-1')
-    const shot2 = itemFor(items, 'shot-2')
-    const childrenRight = Math.max(shot1.x + shot1.width, shot2.x + shot2.width)
-    const childrenBottom = Math.max(
-      shot1.y + shot1.height,
-      shot2.y + shot2.height,
-    )
-
-    expect(seq.x + seq.width).toBeGreaterThanOrEqual(
-      childrenRight + frameChildInsets.right,
-    )
-    expect(seq.y + seq.height).toBeGreaterThanOrEqual(
-      childrenBottom + frameChildInsets.bottom,
-    )
-  })
-
-  it('respects the minimum size when resizing a frame without children', () => {
-    const store = createStore()
-    const taskBefore = itemFor(store.items(), 'task-1')
-
-    store.resizeItemBy(taskBefore.id, -100000, -100000, 120, 90)
-
-    const task = itemFor(store.items(), 'task-1')
-    expect(task.width).toBe(120)
-    expect(task.height).toBe(90)
-  })
-
-  it('translates descendants along with their arranged roots', () => {
-    const store = createStore()
-    const before = store.items()
-    const shot1Before = itemFor(before, 'shot-1')
-    const taskBefore = itemFor(before, 'task-1')
+    const shot1Before = itemFor(store.items(), 'shot-1')
 
     store.arrangeEntities(['shot-1', 'shot-2'], (rects) =>
       rects.map((rect, index) =>
@@ -157,30 +112,13 @@ describe('workspace store', () => {
       ),
     )
 
-    const after = store.items()
-    const shot1 = itemFor(after, 'shot-1')
-    const task = itemFor(after, 'task-1')
-
+    const shot1 = itemFor(store.items(), 'shot-1')
     expect(shot1.x).toBe(shot1Before.x + 500)
     expect(shot1.y).toBe(shot1Before.y + 200)
-    expect(task.x).toBe(taskBefore.x + 500)
-    expect(task.y).toBe(taskBefore.y + 200)
-  })
-
-  it('applies arranged sizes back to the frames', () => {
-    const store = createStore()
-    const shot2Before = itemFor(store.items(), 'shot-2')
-
-    store.arrangeEntities(['shot-2'], (rects) =>
-      rects.map((rect) => ({ ...rect, width: rect.width + 40 })),
-    )
-
-    const shot2 = itemFor(store.items(), 'shot-2')
-    expect(shot2.width).toBe(shot2Before.width + 40)
   })
 })
 
-// Freeform artifacts share the store with production frames. They must ride
+// Freeform artifacts share the store with production cards. They must ride
 // along when the entity they are attached to moves, and be left alone
 // otherwise — the reducers only ever reason about rects and entity ids.
 describe('non-frame canvas items', () => {
@@ -194,13 +132,14 @@ describe('non-frame canvas items', () => {
       y: 60,
       width: 180,
       height: 120,
+      pageId: 'seq-1',
       ...overrides,
     }
   }
 
   function createStoreWith(extra: CanvasItem): ReturnType<typeof createStore> {
     return createWorkspaceStore(entities, [
-      ...deriveNestedCanvasLayout(entities),
+      ...deriveInitialCanvasItems(entities),
       extra,
     ])
   }
@@ -235,14 +174,14 @@ describe('non-frame canvas items', () => {
     expect(after.color).toBe(before.color)
   })
 
-  it('leaves a loose note untouched when a frame resizes', () => {
-    const loose = note()
-    const store = createStoreWith(loose)
-    const shot = itemFor(store.items(), 'shot-1')
+  it('resizes an artifact and respects the minimum size', () => {
+    const store = createStoreWith(note())
 
-    store.resizeItemBy(shot.id, 60, 40, 100, 100)
+    store.resizeItemBy('note-1', -100000, -100000, 100, 90)
 
-    expect(noteFrom(store.items())).toEqual(loose)
+    const resized = noteFrom(store.items())
+    expect(resized.width).toBe(100)
+    expect(resized.height).toBe(90)
   })
 
   it('leaves a loose note untouched when siblings are arranged', () => {
@@ -288,23 +227,6 @@ describe('workspace history', () => {
     expect(store.canUndo()).toBe(false)
   })
 
-  it('separates a resize gesture from the drag before it', () => {
-    const store = createStore()
-    const start = store.items()
-    const shotId = itemFor(start, 'shot-1').id
-
-    store.moveEntitiesBy(['shot-1'], 40, 0, 'drag-1')
-    const afterDrag = store.items()
-    store.resizeItemBy(shotId, 60, 40, 100, 100, 'resize-1')
-    store.resizeItemBy(shotId, 60, 40, 100, 100, 'resize-1')
-
-    store.undo()
-    expect(store.items()).toEqual(afterDrag)
-
-    store.undo()
-    expect(store.items()).toEqual(start)
-  })
-
   it('redoes an undone move', () => {
     const store = createStore()
     store.moveEntitiesBy(['shot-1'], 120, 0)
@@ -348,12 +270,12 @@ describe('creating entities', () => {
       type: 'shot' as const,
       name: 'SH010_0030',
       parentId: 'seq-1',
-      rect: { x: 200, y: 200, width: 360, height: 230 },
+      rect: { x: 200, y: 200, width: shotCardSize.width, height: shotCardSize.height },
       ...overrides,
     }
   }
 
-  it('adds the entity and its frame together', () => {
+  it('adds the entity and its card together', () => {
     const store = createStore()
 
     store.createEntity(createRequest())
@@ -362,26 +284,27 @@ describe('creating entities', () => {
     expect(entity?.type).toBe('shot')
     expect(entity?.parentId).toBe('seq-1')
     expect(entity?.status).toBe('not-started')
-    expect(itemFor(store.items(), 'shot-new').width).toBe(360)
+    expect(itemFor(store.items(), 'shot-new').width).toBe(shotCardSize.width)
   })
 
-  it('grows the parent to contain the new frame', () => {
+  it('creates tasks and versions with no canvas item at all', () => {
     const store = createStore()
-    const sequenceBefore = itemFor(store.items(), 'seq-1')
+    const itemsBefore = store.items()
 
     store.createEntity(
       createRequest({
-        rect: {
-          x: sequenceBefore.x + sequenceBefore.width + 400,
-          y: sequenceBefore.y,
-          width: 360,
-          height: 230,
-        },
+        entityId: 'task-new',
+        itemId: 'canvas-task-new',
+        type: 'task',
+        name: 'Comp',
+        parentId: 'shot-1',
       }),
     )
 
-    const sequenceAfter = itemFor(store.items(), 'seq-1')
-    expect(sequenceAfter.width).toBeGreaterThan(sequenceBefore.width)
+    expect(
+      store.entities().some((candidate) => candidate.id === 'task-new'),
+    ).toBe(true)
+    expect(store.items()).toEqual(itemsBefore)
   })
 
   it('undoes both writes as one entry', () => {
@@ -423,6 +346,45 @@ describe('creating entities', () => {
   it('hands out unique ids', () => {
     expect(createEntityId('shot')).not.toBe(createEntityId('shot'))
     expect(createEntityId('shot').startsWith('shot-')).toBe(true)
+  })
+})
+
+// Moving a shot between sequences is production data changing — one command,
+// one undo entry, and the card lands on the destination page.
+describe('reparenting', () => {
+  it('rewrites the parent and re-places the card among the destination shots', () => {
+    const store = createStore()
+
+    store.reparentEntity('shot-1', 'seq-2')
+
+    const entity = store.entities().find((candidate) => candidate.id === 'shot-1')
+    expect(entity?.parentId).toBe('seq-2')
+    // The card still exists, exactly once.
+    const cards = store
+      .items()
+      .filter((item) => item.entityId === 'shot-1')
+    expect(cards).toHaveLength(1)
+  })
+
+  it('undoes the move as one act', () => {
+    const store = createStore()
+    const entitiesBefore = store.entities()
+    const itemsBefore = store.items()
+
+    store.reparentEntity('shot-1', 'seq-2')
+    store.undo()
+
+    expect(store.entities()).toEqual(entitiesBefore)
+    expect(store.items()).toEqual(itemsBefore)
+  })
+
+  it('refuses a reparent to the same sequence or to a non-sequence', () => {
+    const store = createStore()
+
+    store.reparentEntity('shot-1', 'seq-1')
+    store.reparentEntity('shot-1', 'shot-2')
+
+    expect(store.canUndo()).toBe(false)
   })
 })
 

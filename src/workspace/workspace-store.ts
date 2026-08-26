@@ -1,14 +1,13 @@
 import { createSignal } from 'solid-js'
-import { expandParentsToFit } from '../canvas/canvas-geometry'
 import type { Rect } from '../canvas/canvas-geometry'
-import type { CanvasStoreContext } from '../canvas/canvas-store'
 import {
   applyArrangeEntities,
   applyMoveEntitiesBy,
   applyResizeItemBy,
-  createCanvasStoreContext,
 } from '../canvas/canvas-store'
 import type { CanvasItem, ProductionFrameItem } from '../canvas/canvas-types'
+import { isProductionFrameItem } from '../canvas/canvas-types'
+import { cardSizeFor, deriveSequencePageLayout } from '../canvas/derive-layout'
 import type { Command } from '../commands/command-stack'
 import { createCommandStack } from '../commands/command-stack'
 import type { EntityType, ProductionEntity } from '../domain/entities'
@@ -20,19 +19,6 @@ import type { EntityType, ProductionEntity } from '../domain/entities'
 export interface WorkspaceState {
   entities: ProductionEntity[]
   items: CanvasItem[]
-}
-
-// The parent map is derived from entities and rebuilt only when they change,
-// so a drag does not pay for it on every pointer event.
-let cachedEntities: ProductionEntity[] | null = null
-let cachedContext: CanvasStoreContext | null = null
-
-function contextFor(entities: ProductionEntity[]): CanvasStoreContext {
-  if (entities !== cachedEntities || cachedContext === null) {
-    cachedEntities = entities
-    cachedContext = createCanvasStoreContext(entities)
-  }
-  return cachedContext
 }
 
 // Preserving identity when nothing changed is what keeps no-ops out of history.
@@ -48,18 +34,12 @@ export function moveEntitiesCommand(
 ): Command<WorkspaceState> {
   return {
     label:
-      entityIds.length > 1 ? `Move ${entityIds.length} frames` : 'Move frame',
+      entityIds.length > 1 ? `Move ${entityIds.length} cards` : 'Move card',
     coalesceKey: gestureId,
     apply: (state) =>
       withItems(
         state,
-        applyMoveEntitiesBy(
-          state.items,
-          contextFor(state.entities),
-          entityIds,
-          deltaX,
-          deltaY,
-        ),
+        applyMoveEntitiesBy(state.items, entityIds, deltaX, deltaY),
       ),
   }
 }
@@ -73,14 +53,13 @@ export function resizeItemCommand(
   gestureId?: string,
 ): Command<WorkspaceState> {
   return {
-    label: 'Resize frame',
+    label: 'Resize item',
     coalesceKey: gestureId,
     apply: (state) =>
       withItems(
         state,
         applyResizeItemBy(
           state.items,
-          contextFor(state.entities),
           itemId,
           deltaWidth,
           deltaHeight,
@@ -96,16 +75,11 @@ export function arrangeEntitiesCommand(
   arrange: (rects: Rect[]) => Rect[],
 ): Command<WorkspaceState> {
   return {
-    label: 'Arrange frames',
+    label: 'Arrange cards',
     apply: (state) =>
       withItems(
         state,
-        applyArrangeEntities(
-          state.items,
-          contextFor(state.entities),
-          entityIds,
-          arrange,
-        ),
+        applyArrangeEntities(state.items, entityIds, arrange),
       ),
   }
 }
@@ -121,6 +95,12 @@ export function createEntityId(type: EntityType): string {
 
 export function createCanvasItemId(entityId: string): string {
   return `canvas-${entityId}`
+}
+
+// Only shots and sequences live as cards; tasks and versions render inside
+// the shot card and never get canvas items (docs/10-sequence-pages.md).
+function hasCanvasCard(type: EntityType): boolean {
+  return type === 'shot' || type === 'sequence'
 }
 
 export interface CreateEntityRequest {
@@ -151,25 +131,70 @@ export function createEntityCommand(
         parentId: request.parentId,
         status: 'not-started',
       }
+      const entities = [...state.entities, entity]
+
+      if (!hasCanvasCard(request.type)) {
+        return { entities, items: state.items }
+      }
+
+      const size = cardSizeFor(request.type)
       const item: ProductionFrameItem = {
         id: request.itemId,
         type: 'production-frame',
         entityId: request.entityId,
         x: request.rect.x,
         y: request.rect.y,
-        width: request.rect.width,
-        height: request.rect.height,
+        width: size.width,
+        height: size.height,
       }
 
-      const entities = [...state.entities, entity]
+      return { entities, items: [...state.items, item] }
+    },
+  }
+}
 
-      return {
-        entities,
-        items: expandParentsToFit(
-          [...state.items, item],
-          contextFor(entities).parentEntityIdByEntityId,
-        ),
+// Changing sequence is an explicit act, never a side effect of dragging: one
+// command rewrites the shot's parent and re-places its card on the
+// destination page, and both come back out of history as one act.
+export function reparentEntityCommand(
+  entityId: string,
+  newParentId: string,
+): Command<WorkspaceState> {
+  return {
+    label: 'Move to sequence',
+    apply: (state) => {
+      const target = state.entities.find((entity) => entity.id === entityId)
+      const destination = state.entities.find(
+        (entity) => entity.id === newParentId,
+      )
+
+      if (
+        target === undefined ||
+        destination === undefined ||
+        target.type !== 'shot' ||
+        destination.type !== 'sequence' ||
+        target.parentId === newParentId
+      ) {
+        return state
       }
+
+      const entities = state.entities.map((entity) =>
+        entity.id === entityId ? { ...entity, parentId: newParentId } : entity,
+      )
+
+      // Re-place the card among the destination page's existing items; its
+      // old page-local position means nothing on the new page.
+      const otherItems = state.items.filter(
+        (item) => !(isProductionFrameItem(item) && item.entityId === entityId),
+      )
+      const placed = deriveSequencePageLayout(newParentId, entities, otherItems)
+      const newItem = placed.find((item) => item.entityId === entityId)
+
+      if (newItem === undefined) {
+        return { entities, items: state.items }
+      }
+
+      return { entities, items: [...otherItems, newItem] }
     },
   }
 }
@@ -216,6 +241,7 @@ export interface WorkspaceStore {
   ): void
   arrangeEntities(entityIds: string[], arrange: (rects: Rect[]) => Rect[]): void
   createEntity(request: CreateEntityRequest): void
+  reparentEntity(entityId: string, newParentId: string): void
   renameEntity(entityId: string, name: string): void
   undo(): void
   redo(): void
@@ -280,6 +306,9 @@ export function createWorkspaceStore(
     },
     createEntity: (request) => {
       run(createEntityCommand(request))
+    },
+    reparentEntity: (entityId, newParentId) => {
+      run(reparentEntityCommand(entityId, newParentId))
     },
     renameEntity: (entityId, name) => {
       run(renameEntityCommand(entityId, name))

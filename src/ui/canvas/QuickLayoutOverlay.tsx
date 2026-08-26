@@ -171,20 +171,42 @@ function GridPicker(props: {
     column: number
   } | null>(null)
 
+  // Hovering hands out a fresh {row, column} object per event. Without the
+  // value check, every hover tick would ripple through matrixSize → cells()
+  // → <For> (keyed by reference), recreating the very button under the
+  // pointer — which splits pointerdown/up across two nodes and silently
+  // swallows the click.
+  function setHoverCellIfChanged(cell: { row: number; column: number }): void {
+    setHoverCell((previous) =>
+      previous !== null &&
+      previous.row === cell.row &&
+      previous.column === cell.column
+        ? previous
+        : cell,
+    )
+  }
+
   // The matrix starts at 4×4 and grows toward 8×8 as the hover approaches
-  // its current edge, like a word-processor table picker.
-  const matrixSize = createMemo(() => {
-    const hover = hoverCell()
-    const rows =
-      hover === null
-        ? gridPickerMinSize
-        : clamp(hover.row + 1, gridPickerMinSize, gridPickerMaxSize)
-    const columns =
-      hover === null
-        ? gridPickerMinSize
-        : clamp(hover.column + 1, gridPickerMinSize, gridPickerMaxSize)
-    return { rows, columns }
-  })
+  // its current edge, like a word-processor table picker. Equality is by
+  // value, so the cell buttons are only rebuilt when the matrix truly grows.
+  const matrixSize = createMemo(
+    () => {
+      const hover = hoverCell()
+      const rows =
+        hover === null
+          ? gridPickerMinSize
+          : clamp(hover.row + 1, gridPickerMinSize, gridPickerMaxSize)
+      const columns =
+        hover === null
+          ? gridPickerMinSize
+          : clamp(hover.column + 1, gridPickerMinSize, gridPickerMaxSize)
+      return { rows, columns }
+    },
+    undefined,
+    {
+      equals: (a, b) => a.rows === b.rows && a.columns === b.columns,
+    },
+  )
 
   const cells = createMemo(() => {
     const { rows, columns } = matrixSize()
@@ -267,8 +289,8 @@ function GridPicker(props: {
                       cell.column <= (hoverCell()?.column ?? 0),
                   }}
                   aria-label={`${cell.row} × ${cell.column} grid`}
-                  onPointerEnter={() => setHoverCell(cell)}
-                  onFocus={() => setHoverCell(cell)}
+                  onPointerEnter={() => setHoverCellIfChanged(cell)}
+                  onFocus={() => setHoverCellIfChanged(cell)}
                   onClick={() => {
                     props.onApplyGrid(cell.row, cell.column)
                     closePicker()

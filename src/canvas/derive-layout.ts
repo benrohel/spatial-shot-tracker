@@ -1,124 +1,98 @@
-import type { ProductionEntity } from '../domain/entities'
-import { frameChildInsets } from './canvas-geometry'
-import type { ProductionFrameItem } from './canvas-types'
+import type { EntityType, ProductionEntity } from '../domain/entities'
+import type { CanvasItem, ProductionFrameItem } from './canvas-types'
+import { isProductionFrameItem } from './canvas-types'
 
-export const baseFrameSizes: Record<string, { width: number; height: number }> =
-  {
-    project: { width: 560, height: 320 },
-    sequence: { width: 480, height: 300 },
-    shot: { width: 360, height: 230 },
-    task: { width: 300, height: 200 },
-    version: { width: 280, height: 180 },
-  }
+// Cards have a fixed footprint per type — a page reads like a wall of boards,
+// and quick layout stays meaningful because every sibling is the same size.
+export const shotCardSize = { width: 260, height: 236 }
+export const sequenceCoverSize = { width: 380, height: 304 }
 
-const fallbackFrameSize = { width: 280, height: 180 }
-const childGridGap = 32
-const rootFrameSpacing = 200
-
-interface FrameNode {
-  entity: ProductionEntity
-  children: FrameNode[]
-  width: number
-  height: number
+export function cardSizeFor(type: EntityType): { width: number; height: number } {
+  return type === 'sequence' ? sequenceCoverSize : shotCardSize
 }
 
-export function deriveNestedCanvasLayout(
+const pageGridGap = 56
+
+// The entities that live as cards on a page: sequences on the overview
+// (pageId null), a sequence's shots on its page. Tasks and versions never get
+// canvas items — they render inside the shot card (docs/10-sequence-pages.md).
+export function pageMemberEntities(
+  pageId: string | null,
   entities: ProductionEntity[],
-): ProductionFrameItem[] {
-  const knownIds = new Set(entities.map((entity) => entity.id))
-  const childrenByParent = new Map<string, ProductionEntity[]>()
-  const roots: ProductionEntity[] = []
-
-  for (const entity of entities) {
-    if (entity.parentId === null || !knownIds.has(entity.parentId)) {
-      roots.push(entity)
-      continue
-    }
-    const siblings = childrenByParent.get(entity.parentId)
-    if (siblings) {
-      siblings.push(entity)
-    } else {
-      childrenByParent.set(entity.parentId, [entity])
-    }
+): ProductionEntity[] {
+  if (pageId === null) {
+    return entities.filter((entity) => entity.type === 'sequence')
   }
 
-  const items: ProductionFrameItem[] = []
-  let cursorX = 0
-  for (const root of roots) {
-    const node = measureFrameNode(root, childrenByParent)
-    placeFrameNode(node, cursorX, 0, items)
-    cursorX += node.width + rootFrameSpacing
-  }
-
-  return items
-}
-
-function measureFrameNode(
-  entity: ProductionEntity,
-  childrenByParent: Map<string, ProductionEntity[]>,
-): FrameNode {
-  const children = (childrenByParent.get(entity.id) ?? []).map((child) =>
-    measureFrameNode(child, childrenByParent),
+  return entities.filter(
+    (entity) => entity.parentId === pageId && entity.type === 'shot',
   )
-  const base = baseFrameSizes[entity.type] ?? fallbackFrameSize
-
-  if (children.length === 0) {
-    return { entity, children, width: base.width, height: base.height }
-  }
-
-  const columns = Math.ceil(Math.sqrt(children.length))
-  const rows = Math.ceil(children.length / columns)
-  const cellWidth = Math.max(...children.map((child) => child.width))
-  const cellHeight = Math.max(...children.map((child) => child.height))
-  const gridWidth = columns * cellWidth + (columns - 1) * childGridGap
-  const gridHeight = rows * cellHeight + (rows - 1) * childGridGap
-
-  return {
-    entity,
-    children,
-    width: Math.max(
-      base.width,
-      gridWidth + frameChildInsets.left + frameChildInsets.right,
-    ),
-    height: Math.max(
-      base.height,
-      gridHeight + frameChildInsets.top + frameChildInsets.bottom,
-    ),
-  }
 }
 
-function placeFrameNode(
-  node: FrameNode,
-  x: number,
-  y: number,
-  items: ProductionFrameItem[],
-): void {
-  items.push({
-    id: `canvas-${node.entity.id}`,
-    type: 'production-frame',
-    entityId: node.entity.id,
-    x,
-    y,
-    width: node.width,
-    height: node.height,
-  })
-
-  if (node.children.length === 0) {
-    return
+// Lays out one page. Manual positions are sticky: a member that already has
+// an item keeps it untouched, and only members missing an item are
+// grid-placed — below everything that exists, so a new shot never lands on
+// top of someone's arrangement.
+export function deriveSequencePageLayout(
+  pageId: string | null,
+  entities: ProductionEntity[],
+  existingItems: CanvasItem[],
+): ProductionFrameItem[] {
+  const members = pageMemberEntities(pageId, entities)
+  const existingByEntityId = new Map<string, ProductionFrameItem>()
+  for (const item of existingItems) {
+    if (isProductionFrameItem(item)) {
+      existingByEntityId.set(item.entityId, item)
+    }
   }
 
-  const columns = Math.ceil(Math.sqrt(node.children.length))
-  const cellWidth = Math.max(...node.children.map((child) => child.width))
-  const cellHeight = Math.max(...node.children.map((child) => child.height))
+  const kept: ProductionFrameItem[] = []
+  const missing: ProductionEntity[] = []
+  let startY = 0
+  for (const member of members) {
+    const item = existingByEntityId.get(member.id)
+    if (item !== undefined) {
+      kept.push(item)
+      startY = Math.max(startY, item.y + item.height + pageGridGap)
+    } else {
+      missing.push(member)
+    }
+  }
 
-  node.children.forEach((child, index) => {
+  const columns = Math.max(1, Math.ceil(Math.sqrt(members.length)))
+  const placed = missing.map((entity, index) => {
+    const size = cardSizeFor(entity.type)
     const column = index % columns
     const row = Math.floor(index / columns)
-    placeFrameNode(
-      child,
-      x + frameChildInsets.left + column * (cellWidth + childGridGap),
-      y + frameChildInsets.top + row * (cellHeight + childGridGap),
-      items,
-    )
+
+    return {
+      id: `canvas-${entity.id}`,
+      type: 'production-frame',
+      entityId: entity.id,
+      x: column * (size.width + pageGridGap),
+      y: startY + row * (size.height + pageGridGap),
+      width: size.width,
+      height: size.height,
+    } satisfies ProductionFrameItem
   })
+
+  return [...kept, ...placed]
+}
+
+// The starting item set: the overview plus every sequence page, each laid out
+// from scratch. Coordinates are page-local, so pages overlap in world space
+// by design — only one page renders at a time.
+export function deriveInitialCanvasItems(
+  entities: ProductionEntity[],
+): CanvasItem[] {
+  const sequenceIds = entities
+    .filter((entity) => entity.type === 'sequence')
+    .map((entity) => entity.id)
+
+  return [
+    ...deriveSequencePageLayout(null, entities, []),
+    ...sequenceIds.flatMap((sequenceId) =>
+      deriveSequencePageLayout(sequenceId, entities, []),
+    ),
+  ]
 }

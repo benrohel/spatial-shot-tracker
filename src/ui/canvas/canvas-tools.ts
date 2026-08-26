@@ -48,7 +48,7 @@ export const canvasTools: CanvasToolDefinition[] = [
   {
     id: 'frame',
     label: 'Frame',
-    hint: 'Create the entity the frame under the pointer accepts',
+    hint: 'Create a shot on this page — a sequence on the overview',
     glyph: '▤',
     shortcut: 'F',
     group: 'create',

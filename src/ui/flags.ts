@@ -4,6 +4,9 @@ import type { CanvasToolId } from './canvas/canvas-tools'
 // Keeping them behind a flag beats a long-lived branch: the shape is visible,
 // the behaviour is honest about not existing.
 export const flags = {
+  // S1 — sequence pages: hierarchy as navigation, not geometry
+  // (docs/10-sequence-pages.md).
+  sequencePages: true,
   // A2 — typed entity creation.
   canvasFrameTool: true,
   // A3 — freeform artifacts.

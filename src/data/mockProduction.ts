@@ -39,6 +39,7 @@ export const mockProductionEntities: ProductionEntity[] = [
     name: 'SH010_0010',
     parentId: 'seq-010',
     status: 'approved',
+    assignee: 'Noah',
     metadata: {
       frameRange: '1001-1064',
     },
@@ -49,6 +50,7 @@ export const mockProductionEntities: ProductionEntity[] = [
     name: 'SH010_0020',
     parentId: 'seq-010',
     status: 'in-progress',
+    assignee: 'Maya',
     metadata: {
       frameRange: '1001-1120',
     },
@@ -59,6 +61,7 @@ export const mockProductionEntities: ProductionEntity[] = [
     name: 'SH010_0030',
     parentId: 'seq-010',
     status: 'blocked',
+    assignee: 'Sam',
     metadata: {
       frameRange: '1001-1088',
     },
@@ -69,6 +72,7 @@ export const mockProductionEntities: ProductionEntity[] = [
     name: 'SH020_0010',
     parentId: 'seq-020',
     status: 'review',
+    assignee: 'Lee',
     metadata: {
       frameRange: '1001-1096',
     },
@@ -79,6 +83,7 @@ export const mockProductionEntities: ProductionEntity[] = [
     name: 'SH020_0020',
     parentId: 'seq-020',
     status: 'not-started',
+    assignee: 'Maya',
     metadata: {
       frameRange: '1001-1132',
     },
@@ -89,6 +94,7 @@ export const mockProductionEntities: ProductionEntity[] = [
     name: 'Layout',
     parentId: 'shot-010-0010',
     status: 'approved',
+    assignee: 'Maya',
     metadata: {
       assignee: 'Maya',
       priority: 'High',
@@ -100,6 +106,7 @@ export const mockProductionEntities: ProductionEntity[] = [
     name: 'Animation',
     parentId: 'shot-010-0010',
     status: 'approved',
+    assignee: 'Noah',
     metadata: {
       assignee: 'Noah',
       priority: 'High',
@@ -111,6 +118,7 @@ export const mockProductionEntities: ProductionEntity[] = [
     name: 'Layout',
     parentId: 'shot-010-0020',
     status: 'in-progress',
+    assignee: 'Maya',
     metadata: {
       assignee: 'Maya',
       priority: 'Medium',
@@ -122,6 +130,7 @@ export const mockProductionEntities: ProductionEntity[] = [
     name: 'Lighting',
     parentId: 'shot-010-0020',
     status: 'review',
+    assignee: 'Ari',
     metadata: {
       assignee: 'Ari',
       priority: 'Medium',
@@ -133,6 +142,7 @@ export const mockProductionEntities: ProductionEntity[] = [
     name: 'FX',
     parentId: 'shot-010-0030',
     status: 'blocked',
+    assignee: 'Sam',
     metadata: {
       assignee: 'Sam',
       priority: 'High',
@@ -144,6 +154,7 @@ export const mockProductionEntities: ProductionEntity[] = [
     name: 'Comp',
     parentId: 'shot-020-0010',
     status: 'review',
+    assignee: 'Lee',
     metadata: {
       assignee: 'Lee',
       priority: 'High',
@@ -155,6 +166,7 @@ export const mockProductionEntities: ProductionEntity[] = [
     name: 'Layout',
     parentId: 'shot-020-0020',
     status: 'not-started',
+    assignee: 'Maya',
     metadata: {
       assignee: 'Maya',
       priority: 'Low',

@@ -1,36 +1,17 @@
-import type { ProductionEntity } from '../domain/entities'
-import { collectEntityAndDescendantIds } from '../domain/hierarchy'
 import type { Rect } from './canvas-geometry'
-import {
-  boundingBox,
-  expandParentsToFit,
-  frameChildInsets,
-} from './canvas-geometry'
 import type { CanvasItem } from './canvas-types'
 import { isProductionFrameItem } from './canvas-types'
 
-export interface CanvasStoreContext {
-  entities: ProductionEntity[]
-  parentEntityIdByEntityId: Map<string, string | null>
-}
-
-export function createCanvasStoreContext(
-  entities: ProductionEntity[],
-): CanvasStoreContext {
-  return {
-    entities,
-    parentEntityIdByEntityId: new Map(
-      entities.map((entity) => [entity.id, entity.parentId]),
-    ),
-  }
-}
-
-// Pure reducer core. The signal-backed store below is a thin wrapper, so all
-// invariant logic stays testable without a reactive root.
+// Pure reducer core. The signal-backed store wraps these, so all the logic
+// stays testable without a reactive root.
+//
+// Pages made the reducers flat (docs/10-sequence-pages.md): a move is a
+// translate of the selected cards plus the artifacts attached to them —
+// there is no parent to grow, no descendant tree to carry. Cost is
+// O(selection), not O(n) invariant maintenance.
 
 export function applyMoveEntitiesBy(
   items: CanvasItem[],
-  context: CanvasStoreContext,
   entityIds: string[],
   deltaX: number,
   deltaY: number,
@@ -39,28 +20,23 @@ export function applyMoveEntitiesBy(
     return items
   }
 
-  const movedEntityIds = new Set<string>()
-  for (const entityId of entityIds) {
-    for (const id of collectEntityAndDescendantIds(
-      entityId,
-      context.entities,
-    )) {
-      movedEntityIds.add(id)
+  const movedEntityIds = new Set(entityIds)
+  let changed = false
+  const moved = items.map((item) => {
+    if (item.entityId === undefined || !movedEntityIds.has(item.entityId)) {
+      return item
     }
-  }
+    changed = true
+    return { ...item, x: item.x + deltaX, y: item.y + deltaY }
+  })
 
-  const moved = items.map((item) =>
-    item.entityId !== undefined && movedEntityIds.has(item.entityId)
-      ? { ...item, x: item.x + deltaX, y: item.y + deltaY }
-      : item,
-  )
-
-  return expandParentsToFit(moved, context.parentEntityIdByEntityId)
+  return changed ? moved : items
 }
 
+// Production cards have a fixed footprint per density, so resize applies to
+// freeform artifacts only — a resize aimed at a card is a no-op, not a clamp.
 export function applyResizeItemBy(
   items: CanvasItem[],
-  context: CanvasStoreContext,
   itemId: string,
   deltaWidth: number,
   deltaHeight: number,
@@ -68,45 +44,24 @@ export function applyResizeItemBy(
   minHeight: number,
 ): CanvasItem[] {
   const target = items.find((item) => item.id === itemId)
-  if (target === undefined) {
+  if (target === undefined || isProductionFrameItem(target)) {
     return items
   }
 
-  let width = Math.max(target.width + deltaWidth, minWidth)
-  let height = Math.max(target.height + deltaHeight, minHeight)
+  const width = Math.max(target.width + deltaWidth, minWidth)
+  const height = Math.max(target.height + deltaHeight, minHeight)
 
-  if (target.type === 'production-frame' && target.entityId !== undefined) {
-    const childEntityIds = new Set<string>()
-    for (const entity of context.entities) {
-      if (entity.parentId === target.entityId) {
-        childEntityIds.add(entity.id)
-      }
-    }
-
-    const childFrames = items.filter(
-      (item) => isProductionFrameItem(item) && childEntityIds.has(item.entityId),
-    )
-    const childBounds = boundingBox(childFrames)
-    if (childBounds !== null) {
-      const requiredWidth =
-        childBounds.x + childBounds.width + frameChildInsets.right - target.x
-      const requiredHeight =
-        childBounds.y + childBounds.height + frameChildInsets.bottom - target.y
-      width = Math.max(width, requiredWidth)
-      height = Math.max(height, requiredHeight)
-    }
+  if (width === target.width && height === target.height) {
+    return items
   }
 
-  const resized = items.map((item) =>
+  return items.map((item) =>
     item.id === itemId ? { ...item, width, height } : item,
   )
-
-  return expandParentsToFit(resized, context.parentEntityIdByEntityId)
 }
 
 export function applyArrangeEntities(
   items: CanvasItem[],
-  context: CanvasStoreContext,
   entityIds: string[],
   arrange: (rects: Rect[]) => Rect[],
 ): CanvasItem[] {
@@ -131,58 +86,33 @@ export function applyArrangeEntities(
     return items
   }
 
-  const arrangedEntityIds = new Set<string>()
-  for (const frame of frames) {
-    if (frame.entityId !== undefined) {
-      arrangedEntityIds.add(frame.entityId)
-    }
-  }
-
   const nextRectByEntityId = new Map<string, Rect>()
   const translationByEntityId = new Map<string, { x: number; y: number }>()
   frames.forEach((frame, index) => {
     if (frame.entityId === undefined) {
       return
     }
-    const next = arranged[index]
-    nextRectByEntityId.set(frame.entityId, next)
-
-    const deltaX = next.x - frame.x
-    const deltaY = next.y - frame.y
-    for (const id of collectEntityAndDescendantIds(
-      frame.entityId,
-      context.entities,
-    )) {
-      // Explicitly arranged frames keep their own arranged rect.
-      if (arrangedEntityIds.has(id)) {
-        continue
-      }
-      translationByEntityId.set(id, { x: deltaX, y: deltaY })
-    }
+    nextRectByEntityId.set(frame.entityId, arranged[index])
+    translationByEntityId.set(frame.entityId, {
+      x: arranged[index].x - frame.x,
+      y: arranged[index].y - frame.y,
+    })
   })
 
-  const updated = items.map((item) => {
+  return items.map((item) => {
     if (item.entityId === undefined) {
       return item
     }
-    if (item.type === 'production-frame') {
-      const next = nextRectByEntityId.get(item.entityId)
-      if (next !== undefined) {
-        return {
-          ...item,
-          x: next.x,
-          y: next.y,
-          width: next.width,
-          height: next.height,
-        }
-      }
-    }
-    const translation = translationByEntityId.get(item.entityId)
-    if (translation !== undefined) {
-      return { ...item, x: item.x + translation.x, y: item.y + translation.y }
-    }
-    return item
-  })
 
-  return expandParentsToFit(updated, context.parentEntityIdByEntityId)
+    if (isProductionFrameItem(item)) {
+      const rect = nextRectByEntityId.get(item.entityId)
+      return rect === undefined ? item : { ...item, ...rect }
+    }
+
+    // Attached artifacts ride along with their entity's card.
+    const translation = translationByEntityId.get(item.entityId)
+    return translation === undefined
+      ? item
+      : { ...item, x: item.x + translation.x, y: item.y + translation.y }
+  })
 }

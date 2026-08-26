@@ -14,6 +14,10 @@ export interface CanvasItemBase {
   // Freeform artifacts may be attached to an entity so they travel with it.
   // A production frame always has one.
   entityId?: string
+  // The sequence page a freeform artifact was drawn on (null-ish means the
+  // overview). A production frame never stores this: a shot's page is derived
+  // from its entity's parentId, so reparenting can never desync the two.
+  pageId?: string
 }
 
 export interface ProductionFrameItem extends CanvasItemBase {

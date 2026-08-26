@@ -1,4 +1,3 @@
-import type { CanvasItem } from './canvas-types'
 
 export interface Rect {
   x: number
@@ -14,15 +13,6 @@ export type AlignMode =
   | 'top'
   | 'center-y'
   | 'bottom'
-
-// The top inset is large because a frame's header and media/notes body occupy
-// the top region; child frames live below it. Exported so the UI can tune it.
-export const frameChildInsets = {
-  top: 240,
-  right: 24,
-  bottom: 24,
-  left: 24,
-}
 
 export function boundingBox(rects: Rect[]): Rect | null {
   if (rects.length === 0) {
@@ -144,92 +134,6 @@ export function layoutRectsInGrid<T extends Rect>(
   })
 
   return rects.map((rect, index) => placedByIndex.get(index) ?? { ...rect })
-}
-
-export function expandParentsToFit(
-  items: CanvasItem[],
-  parentEntityIdByEntityId: Map<string, string | null>,
-): CanvasItem[] {
-  const result = items.map((item) => ({ ...item }))
-
-  const frameByEntityId = new Map<string, CanvasItem>()
-  for (const item of result) {
-    if (item.type === 'production-frame' && item.entityId !== undefined) {
-      frameByEntityId.set(item.entityId, item)
-    }
-  }
-
-  const childEntityIdsByParent = new Map<string, string[]>()
-  for (const entityId of frameByEntityId.keys()) {
-    const parentId = parentEntityIdByEntityId.get(entityId) ?? null
-    if (parentId === null || !frameByEntityId.has(parentId)) {
-      continue
-    }
-    const siblings = childEntityIdsByParent.get(parentId)
-    if (siblings) {
-      siblings.push(entityId)
-    } else {
-      childEntityIdsByParent.set(parentId, [entityId])
-    }
-  }
-
-  // Cycle-safe ancestor depth: stop walking when an id repeats.
-  const depthOf = (entityId: string): number => {
-    let depth = 0
-    const visited = new Set<string>([entityId])
-    let currentId = parentEntityIdByEntityId.get(entityId) ?? null
-    while (currentId !== null && !visited.has(currentId)) {
-      visited.add(currentId)
-      depth += 1
-      currentId = parentEntityIdByEntityId.get(currentId) ?? null
-    }
-    return depth
-  }
-
-  // Deepest parents first so growth propagates through every ancestor level
-  // in a single pass.
-  const parentIds = [...childEntityIdsByParent.keys()].sort(
-    (a, b) => depthOf(b) - depthOf(a),
-  )
-
-  for (const parentId of parentIds) {
-    const parent = frameByEntityId.get(parentId)
-    const childIds = childEntityIdsByParent.get(parentId)
-    if (parent === undefined || childIds === undefined) {
-      continue
-    }
-
-    const childFrames: CanvasItem[] = []
-    for (const childId of childIds) {
-      const child = frameByEntityId.get(childId)
-      if (child !== undefined) {
-        childFrames.push(child)
-      }
-    }
-
-    const childBounds = boundingBox(childFrames)
-    if (childBounds === null) {
-      continue
-    }
-
-    const left = Math.min(parent.x, childBounds.x - frameChildInsets.left)
-    const top = Math.min(parent.y, childBounds.y - frameChildInsets.top)
-    const right = Math.max(
-      parent.x + parent.width,
-      childBounds.x + childBounds.width + frameChildInsets.right,
-    )
-    const bottom = Math.max(
-      parent.y + parent.height,
-      childBounds.y + childBounds.height + frameChildInsets.bottom,
-    )
-
-    parent.x = left
-    parent.y = top
-    parent.width = right - left
-    parent.height = bottom - top
-  }
-
-  return result
 }
 
 export function clamp(value: number, min: number, max: number): number {

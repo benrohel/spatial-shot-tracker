@@ -380,10 +380,6 @@
   cursor: crosshair;
 }
 
-.canvas-viewport--blocked {
-  cursor: not-allowed;
-}
-
 /* The frame being drawn, before it exists. */
 .creation-preview {
   position: absolute;
@@ -394,40 +390,8 @@
   pointer-events: none;
 }
 
-/* Placing where nothing may be created: the tool says so before the click. */
-.canvas-tools__button--blocked,
-.canvas-tools__button--blocked:hover:not(:disabled) {
-  background: #b91c1c;
-}
 
-/* A refused placement: the frame that cannot take a child says no, rather
-   than the click doing nothing. */
-@keyframes frame-refusal {
-  0%,
-  100% {
-    transform: translateX(0);
-  }
-  25% {
-    transform: translateX(-4px);
-  }
-  75% {
-    transform: translateX(4px);
-  }
-}
-
-.production-frame--refused {
-  animation: frame-refusal 400ms ease-in-out;
-  outline: 2px solid #b91c1c;
-  outline-offset: 2px;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .production-frame--refused {
-    animation: none;
-  }
-}
-
-.production-frame__name-input {
+.shot-card__name-input {
   width: 100%;
   padding: 2px 6px;
   border: 1px solid var(--selection);
@@ -439,7 +403,7 @@
   font-weight: 700;
 }
 
-.production-frame__name-input:focus {
+.shot-card__name-input:focus {
   outline: 2px solid var(--selection-ring);
   outline-offset: 1px;
 }
@@ -579,14 +543,389 @@
   transform-origin: 0 0;
 }
 
-.production-frame {
+
+/* ---------------------------------------------------------------- pages */
+
+/* The sidebar lists pages, not a tree: a page is a sequence, and hierarchy
+   is navigation (docs/10-sequence-pages.md). */
+.pages {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+
+.pages__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 4px;
+}
+
+.page-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 38px;
+  padding: 8px 10px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  color: var(--text);
+  background: transparent;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.page-item:hover {
+  background: var(--button-bg);
+}
+
+.page-item--active {
+  border-color: color-mix(in srgb, var(--selection) 38%, var(--border));
+  color: var(--text-strong);
+  background: var(--selection-bg);
+}
+
+.page-item--overview {
+  margin-bottom: 6px;
+}
+
+.page-item__name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.page-item__count {
+  flex: 0 0 auto;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------------------------------------------------------------- breadcrumb */
+
+/* Where you are standing — the only hierarchy the canvas shows. */
+.canvas-breadcrumb {
+  position: absolute;
+  top: 16px;
+  left: 16px;
+  z-index: 300;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--panel-bg) 90%, transparent);
+  backdrop-filter: blur(14px);
+  font-size: 13px;
+  box-shadow:
+    0 1px 2px rgba(15, 23, 42, 0.05),
+    0 8px 20px rgba(15, 23, 42, 0.08);
+}
+
+.canvas-breadcrumb__back {
+  width: 24px;
+  height: 24px;
+  display: inline-grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  color: var(--text-strong);
+  background: var(--button-bg);
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.canvas-breadcrumb__back:hover {
+  background: var(--button-hover);
+}
+
+.canvas-breadcrumb__project {
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.canvas-breadcrumb__separator {
+  color: var(--muted);
+}
+
+.canvas-breadcrumb__page {
+  color: var(--text-strong);
+  font-weight: 700;
+}
+
+/* ---------------------------------------------------------------- shot card */
+
+/* The flat shot card: thumbnail, status colour, name, artist, latest note —
+   the creative minimum, and nothing else until selected or zoomed close. */
+.shot-card {
   position: absolute;
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 14px 14px 14px 18px;
   border: 1px solid var(--frame-border);
-  border-radius: 8px;
+  border-radius: 10px;
+  color: var(--frame-text);
+  background: var(--frame-bg);
+  box-shadow: var(--frame-shadow);
+  user-select: none;
+  cursor: move;
+}
+
+/* Status is a colour before it is a word. */
+.shot-card__status-edge {
+  flex: 0 0 auto;
+  height: 3px;
+  border-radius: 10px 10px 0 0;
+  background: var(--status-color, var(--muted));
+}
+
+.shot-card--not-started { --status-color: var(--status-not-started); }
+.shot-card--in-progress { --status-color: var(--status-in-progress); }
+.shot-card--review { --status-color: var(--status-review); }
+.shot-card--approved { --status-color: var(--status-approved); }
+.shot-card--blocked { --status-color: var(--status-blocked); }
+
+.shot-card__thumb {
+  position: relative;
+  flex: 0 0 auto;
+  height: 132px;
+  background: color-mix(in srgb, var(--status-color, var(--muted)) 8%, var(--surface));
+  overflow: hidden;
+}
+
+.shot-card__thumb img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  pointer-events: none;
+}
+
+.shot-card__thumb-empty {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+/* Far density: the card is a poster — name over the thumb, body hidden. */
+.shot-card__thumb-name {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: none;
+  padding: 18px 10px 8px;
+  background: linear-gradient(transparent, rgba(15, 23, 42, 0.62));
+  color: #ffffff;
+  font-size: 15px;
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.shot-card--far .shot-card__thumb {
+  flex: 1 1 auto;
+  height: auto;
+}
+
+.shot-card--far .shot-card__thumb-name {
+  display: block;
+}
+
+.shot-card--far .shot-card__body {
+  display: none;
+}
+
+.shot-card__body {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 9px 12px 10px;
+}
+
+.shot-card__topline {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.shot-card h3 {
+  margin: 0;
+  color: var(--text-strong);
+  font-size: 15px;
+  line-height: 1.15;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.shot-card__status {
+  flex: 0 0 auto;
+  color: var(--status-color, var(--muted));
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.shot-card__artist {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.shot-card__avatar {
+  flex: 0 0 auto;
+  width: 20px;
+  height: 20px;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 50%;
+  color: #ffffff;
+  background: color-mix(in srgb, var(--selection) 78%, #334155);
+  font-size: 9px;
+  font-weight: 800;
+}
+
+.shot-card__artist-name {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.shot-card__note {
+  margin: 0;
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.35;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.shot-card__note b {
+  color: var(--text-strong);
+  font-weight: 700;
+}
+
+.shot-card__note--empty {
+  font-style: italic;
+  opacity: 0.7;
+}
+
+/* Selected / zoomed close: tasks and versions appear on demand. The
+   expansion overflows the fixed footprint instead of resizing it, so
+   nothing else on the page moves when a card opens. */
+.shot-card__expansion {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  z-index: 5;
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel-bg);
+  box-shadow:
+    rgba(15, 23, 42, 0.16) 0 14px 30px -18px,
+    rgba(15, 23, 42, 0.08) 0 2px 6px -3px;
+  cursor: default;
+}
+
+.shot-card__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.shot-card__chip {
+  padding: 3px 8px;
+  border: 1px solid var(--status-chip-color, var(--border));
+  border-radius: 6px;
+  color: var(--status-chip-color, var(--text));
+  background: transparent;
+  font-size: 10.5px;
+  font-weight: 700;
+}
+
+.shot-card__chip--not-started { --status-chip-color: var(--status-not-started); }
+.shot-card__chip--in-progress { --status-chip-color: var(--status-in-progress); }
+.shot-card__chip--review { --status-chip-color: var(--status-review); }
+.shot-card__chip--approved { --status-chip-color: var(--status-approved); }
+.shot-card__chip--blocked { --status-chip-color: var(--status-blocked); }
+
+/* The version rides inside its task's pill, slightly quieter than the
+   task name so the pill still reads task-first. */
+.shot-card__chip-version {
+  margin-left: 6px;
+  opacity: 0.75;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.shot-card__expansion-empty {
+  margin: 0;
+  color: var(--muted);
+  font-size: 11px;
+  font-style: italic;
+}
+
+.shot-card:focus-visible {
+  outline: 2px solid var(--selection);
+  outline-offset: 2px;
+}
+
+.shot-card--selected {
+  border-color: var(--selection);
+  box-shadow:
+    0 0 0 3px var(--selection-ring),
+    var(--frame-shadow);
+}
+
+.shot-card--dragging {
+  box-shadow:
+    0 0 0 3px var(--selection-ring),
+    rgba(15, 23, 42, 0.2) 0 22px 40px -24px,
+    rgba(15, 23, 42, 0.12) 0 8px 14px -10px;
+}
+
+/* ---------------------------------------------------------------- sequence cover */
+
+/* The overview's card: a sequence as a cover. Zoom out is the status report. */
+.sequence-cover {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--frame-border);
+  border-radius: 12px;
   color: var(--frame-text);
   background: var(--frame-bg);
   box-shadow: var(--frame-shadow);
@@ -595,104 +934,15 @@
   cursor: move;
 }
 
-.production-frame::before {
-  content: '';
-  position: absolute;
-  inset: 0 auto 0 0;
-  width: 5px;
-  background: var(--frame-accent);
-}
-
-.production-frame__header {
-  flex: 0 0 auto;
-  display: grid;
-  gap: 4px;
-  min-width: 0;
-}
-
-.production-frame__topline {
-  display: flex;
-  justify-content: space-between;
-  gap: 8px;
-  color: var(--muted);
-  font-size: 10px;
-  font-weight: 800;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-
-.production-frame h3 {
-  margin: 0;
-  color: var(--text-strong);
-  font-size: 20px;
-  line-height: 1.1;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.production-frame__children {
-  margin: 0;
-  color: var(--muted);
-  font-size: 11px;
-  font-weight: 600;
-}
-
-.production-frame__body {
-  flex: 1 1 auto;
-  min-height: 0;
-  display: grid;
-  grid-template-columns: 45% minmax(0, 1fr);
-  gap: 10px;
-}
-
-/*
- * Container frames reserve the area below --frame-child-inset-top for child
- * frames (world-positioned siblings that visually sit inside), so the body
- * takes a fixed height inside the top inset instead of flex-growing over the
- * children area. The 100px offset covers frame padding, header, and gap.
- */
-.production-frame--container .production-frame__body {
-  flex: 0 0 auto;
-  height: calc(var(--frame-child-inset-top, 240px) - 100px);
-}
-
-.production-frame__child-hint {
-  position: absolute;
-  inset: var(--frame-child-inset-top, 240px) var(--frame-child-inset-right, 24px)
-    var(--frame-child-inset-bottom, 24px) var(--frame-child-inset-left, 24px);
-  display: grid;
-  place-items: center;
-  margin: 0;
-  border: 1px dashed var(--frame-border);
-  border-radius: 6px;
-  color: var(--muted);
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-  pointer-events: none;
-}
-
-.production-frame__media {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  min-width: 0;
-  min-height: 0;
-}
-
-.production-frame__media-box {
+.sequence-cover__poster {
   position: relative;
   flex: 1 1 auto;
   min-height: 0;
-  border-radius: 6px;
-  background: color-mix(in srgb, var(--frame-accent) 12%, var(--surface));
+  background: var(--surface);
   overflow: hidden;
 }
 
-.production-frame__media-box img,
-.production-frame__media-box video {
+.sequence-cover__poster img {
   display: block;
   width: 100%;
   height: 100%;
@@ -700,222 +950,111 @@
   pointer-events: none;
 }
 
-.production-frame__media-toggle {
+.sequence-cover__poster-empty {
   position: absolute;
-  right: 6px;
-  bottom: 6px;
-  z-index: 1;
-  width: 28px;
-  height: 28px;
-  display: inline-grid;
+  inset: 0;
+  display: grid;
   place-items: center;
-  padding: 0;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.sequence-cover__open {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  padding: 6px 10px;
   border: 0;
-  border-radius: 50%;
+  border-radius: 8px;
   color: #ffffff;
-  background: rgba(15, 23, 42, 0.62);
-  font-size: 10px;
-  line-height: 1;
+  background: rgba(15, 23, 42, 0.68);
+  font-size: 12px;
+  font-weight: 700;
   cursor: pointer;
-  pointer-events: auto;
 }
 
-.production-frame__media-toggle:hover {
-  background: rgba(15, 23, 42, 0.82);
+.sequence-cover__open:hover {
+  background: rgba(15, 23, 42, 0.85);
 }
 
-.production-frame__media-toggle:focus-visible {
-  outline: 2px solid var(--selection);
-  outline-offset: 2px;
-}
-
-.production-frame__media-empty {
-  flex: 1 1 auto;
-  display: grid;
-  place-items: center;
-  min-height: 0;
-  border: 1px dashed var(--frame-border);
-  border-radius: 6px;
-  color: var(--muted);
-  background: var(--surface);
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-}
-
-.production-frame__media-caption {
-  flex: 0 0 auto;
-  margin: 0;
-  color: var(--muted);
-  font-size: 10px;
-  font-weight: 600;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.production-frame__notes {
-  min-width: 0;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding-right: 4px;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-}
-
-.production-frame__note {
+.sequence-cover__body {
   flex: 0 0 auto;
   display: grid;
-  gap: 2px;
-  padding: 6px 8px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--surface);
-}
-
-.production-frame__note-meta {
-  display: flex;
-  justify-content: space-between;
   gap: 8px;
+  padding: 12px 14px 14px;
 }
 
-.production-frame__note-author {
+.sequence-cover h3 {
+  margin: 0;
   color: var(--text-strong);
-  font-size: 10px;
-  font-weight: 800;
+  font-size: 17px;
+  line-height: 1.15;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.production-frame__note-date {
-  flex: 0 0 auto;
+/* The "how is this sequence doing" read, without entering the page. */
+.sequence-cover__rollup {
+  display: flex;
+  height: 5px;
+  border-radius: 3px;
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.sequence-cover__segment {
+  flex-grow: 1;
+  flex-basis: 0;
+}
+
+.sequence-cover__segment--not-started { background: var(--status-not-started); }
+.sequence-cover__segment--in-progress { background: var(--status-in-progress); }
+.sequence-cover__segment--review { background: var(--status-review); }
+.sequence-cover__segment--approved { background: var(--status-approved); }
+.sequence-cover__segment--blocked { background: var(--status-blocked); }
+
+.sequence-cover__counts {
+  margin: 0;
   color: var(--muted);
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 
-.production-frame__note-body {
-  margin: 0;
-  color: var(--text);
-  font-size: 11px;
-  font-weight: 500;
-  line-height: 1.35;
-}
-
-.production-frame__notes-empty {
-  margin: 0;
-  display: grid;
-  place-items: center;
-  flex: 1 1 auto;
-  border: 1px dashed var(--frame-border);
-  border-radius: 6px;
-  color: var(--muted);
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-}
-
-.production-frame--project {
-  --frame-accent: #0f766e;
-}
-
-.production-frame--sequence {
-  --frame-accent: #2563eb;
-}
-
-.production-frame--shot {
-  --frame-accent: #9333ea;
-}
-
-.production-frame--shot h3 {
-  font-size: 17px;
-}
-
-.production-frame--task {
-  --frame-accent: #d97706;
-  padding: 12px 12px 12px 16px;
-}
-
-.production-frame--task h3 {
-  font-size: 15px;
-}
-
-.production-frame--version {
-  --frame-accent: #475569;
-  padding: 10px 10px 10px 14px;
-  gap: 8px;
-}
-
-.production-frame--version h3 {
-  font-size: 13px;
-}
-
-.production-frame--blocked {
-  --frame-accent: #dc2626;
-}
-
-.production-frame--approved {
-  --frame-border: color-mix(in srgb, var(--frame-accent) 34%, var(--border));
-}
-
-.production-frame:focus-visible {
+.sequence-cover:focus-visible {
   outline: 2px solid var(--selection);
   outline-offset: 2px;
 }
 
-.production-frame--selected {
+.sequence-cover--selected {
   border-color: var(--selection);
   box-shadow:
     0 0 0 3px var(--selection-ring),
     var(--frame-shadow);
 }
 
-.production-frame--dragging {
+.sequence-cover--dragging {
   box-shadow:
     0 0 0 3px var(--selection-ring),
     rgba(15, 23, 42, 0.2) 0 22px 40px -24px,
     rgba(15, 23, 42, 0.12) 0 8px 14px -10px;
 }
 
-.production-frame--resizing {
-  border-color: var(--selection);
-  box-shadow:
-    0 0 0 3px var(--selection-ring),
-    rgba(15, 23, 42, 0.18) 0 18px 34px -24px;
-}
+/* ---------------------------------------------------------------- inspector extras */
 
-.resize-handle {
-  position: absolute;
-  right: 0;
-  bottom: 0;
-  z-index: 2;
-  width: 24px;
-  height: 24px;
-  padding: 0;
-  border: 0;
-  border-radius: 0;
-  background:
-    linear-gradient(
-      135deg,
-      transparent 0 50%,
-      color-mix(in srgb, var(--frame-accent) 70%, #ffffff) 50% 62%,
-      transparent 62% 68%,
-      color-mix(in srgb, var(--frame-accent) 70%, #ffffff) 68% 80%,
-      transparent 80%
-    );
-  cursor: nwse-resize;
-  pointer-events: none;
-  touch-action: none;
-}
-
-.resize-handle:focus-visible {
-  outline: 2px solid var(--selection);
-  outline-offset: 2px;
+.inspector-move {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text-strong);
+  background: var(--surface);
+  font-size: 13px;
+  cursor: pointer;
 }
 
 .inspector {

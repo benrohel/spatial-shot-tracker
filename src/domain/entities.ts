@@ -21,6 +21,9 @@ export interface ProductionEntity {
   name: string
   parentId: string | null
   status: ProductionStatus
+  // The person on it — what the card's artist line reads. Aquarium later maps
+  // its user refs here.
+  assignee?: string
   description?: string
   metadata?: Record<string, string>
 }
